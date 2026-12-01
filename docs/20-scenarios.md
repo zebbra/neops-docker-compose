@@ -223,6 +223,16 @@ the path shape works and the bare one does not. Paths reserved by the web client
 (`/auth`, `/login`, `/monitor`) can't be reused by another service, and two services on one
 origin need prefixes that do not contain each other.
 
+The web client also receives `NEOPS_ENGINE_URL` as `FRONTEND_WORKFLOW_ENGINE_URL`, the address its
+own Workflow Manager route calls from the browser. It is the value `.env` already holds, so there
+is nothing more to set; the web client accepts an `http` or `https` URL with or without a path,
+which covers both shapes above (`https://engine.neops.example.com`,
+`https://neops.example.com/engine`). With the engine on its own hostname, the browser calls it
+cross-origin and the engine's CORS list, which contains `NEOPS_WEB_URL` and `NEOPS_WORKFLOWS_URL`,
+already allows the web client's origin. With the engine under `/engine` on the web hostname the
+calls are same-origin and no CORS entry applies. The monitor stays reachable at
+`NEOPS_WORKFLOWS_URL` next to the native route.
+
 ## TLS
 
 Three modes, all requiring the Traefik overlay:
