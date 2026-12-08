@@ -127,7 +127,10 @@ def test_shared_host_own_hostname_monitor_refuses_a_monitor_port(tmp_repo):
     )
 
 
-@pytest.mark.parametrize("path", ["/graphql", "/admin/x", "/login", "/monitor", "/auth"])
+@pytest.mark.parametrize(
+    "path",
+    ["/graphql", "/admin/x", "/login", "/monitor", "/auth", "/workflow-manager", "/workflow-manager/x"],
+)
 def test_monitor_path_must_not_collide_with_core_or_web_paths(tmp_repo, path):
     env, sc = make(tmp_repo, SHARED_PATHS.replace("/workflows", path))
     out = problems(env, sc, tmp_repo)
