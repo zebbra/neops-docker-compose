@@ -230,8 +230,9 @@ which covers both shapes above (`https://engine.neops.example.com`,
 `https://neops.example.com/engine`). With the engine on its own hostname, the browser calls it
 cross-origin and the engine's CORS list, which contains `NEOPS_WEB_URL` and `NEOPS_WORKFLOWS_URL`,
 already allows the web client's origin. With the engine under `/engine` on the web hostname the
-calls are same-origin and no CORS entry applies. The monitor stays reachable at
-`NEOPS_WORKFLOWS_URL` next to the native route.
+calls are same-origin and no CORS entry applies. With a web client image that has the Workflow
+Manager, the monitor at `NEOPS_WORKFLOWS_URL` stays signed in only under a path of `NEOPS_WEB_URL`;
+on another origin (its own hostname, or the web hostname on its own port) it receives no session.
 
 ## TLS
 
