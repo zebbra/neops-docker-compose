@@ -41,7 +41,8 @@ own, `https://legacy.neops.example.com`, or a path of the web client's origin,
 hostname-per-service routing and in shared-host mode alike. The container serves that path itself
 (`./neops render` passes it on as `FRONTEND_BASE_PATH`), so a proxy in front must forward it
 unchanged, without stripping the prefix. The path must not contain a dot, nor overlap core's
-prefixes, the web client's `/auth`, `/login` and `/monitor`, or another service's path. It talks to
+prefixes, the web client's `/auth`, `/login`, `/monitor` and `/workflow-manager`, or another
+service's path. It talks to
 core at `NEOPS_CMS_URL`, which is why the profile also turns on core's CORS. Behind Traefik without
 `NEOPS_LEGACY_WEB_URL` it runs unrouted and `./neops check` warns.
 `examples/local-legacy.env` is `examples/local.env` with that block (the 1.0 web client on
@@ -220,8 +221,19 @@ The web client treats a workflow-manager URL equal to its own origin as "no work
 and only relays its session token to a monitor on another origin; under a path of its own
 origin the monitor reads the session from the browser's local storage instead, which is why
 the path shape works and the bare one does not. Paths reserved by the web client's own SPA
-(`/auth`, `/login`, `/monitor`) can't be reused by another service, and two services on one
-origin need prefixes that do not contain each other.
+(`/auth`, `/login`, `/monitor`, `/workflow-manager`) can't be reused by another service, and two
+services on one origin need prefixes that do not contain each other.
+
+The web client also receives `NEOPS_ENGINE_URL` as `FRONTEND_WORKFLOW_ENGINE_URL`, the address its
+own Workflow Manager route calls from the browser. It is the value `.env` already holds, so there
+is nothing more to set; the web client accepts an `http` or `https` URL with or without a path,
+which covers both shapes above (`https://engine.neops.example.com`,
+`https://neops.example.com/engine`). With the engine on its own hostname, the browser calls it
+cross-origin and the engine's CORS list, which contains `NEOPS_WEB_URL` and `NEOPS_WORKFLOWS_URL`,
+already allows the web client's origin. With the engine under `/engine` on the web hostname the
+calls are same-origin and no CORS entry applies. With a web client image that has the Workflow
+Manager, the monitor at `NEOPS_WORKFLOWS_URL` stays signed in only under a path of `NEOPS_WEB_URL`;
+on another origin (its own hostname, or the web hostname on its own port) it receives no session.
 
 ## TLS
 

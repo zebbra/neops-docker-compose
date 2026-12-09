@@ -492,3 +492,23 @@ def test_cms_the_worker_and_the_legacy_worker_scale_from_env_and_default_to_one(
         ("cms-worker", "NEOPS_CMS_WORKER_REPLICAS"),
     ):
         assert services[name]["deploy"]["replicas"] == f"${{{key}:-1}}", name
+
+
+@needs_docker
+@pytest.mark.parametrize(
+    ("overlays", "example", "engine_url"),
+    [
+        ("compose.metrics.yaml", EXAMPLE, "https://engine.neops.example.com"),
+        (
+            "compose.traefik-shared-host.yaml",
+            (REPO / "examples" / "traefik-shared-host-paths.env").read_text(),
+            "https://neops.example.com/engine",
+        ),
+    ],
+    ids=["hostname-per-service", "shared-hostname"],
+)
+def test_the_web_client_is_told_the_browser_facing_engine_url(tmp_path, overlays, example, engine_url):
+    """FRONTEND_WORKFLOW_ENGINE_URL is NEOPS_ENGINE_URL as it renders, in both routing shapes; the
+    web client accepts an absolute http(s) URL with or without a path."""
+    environment = merged(tmp_path, overlays, example)["services"]["web"]["environment"]
+    assert environment["FRONTEND_WORKFLOW_ENGINE_URL"] == engine_url
