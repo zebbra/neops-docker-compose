@@ -21,7 +21,7 @@ COMPOSE_FILE=compose.yaml:compose.traefik.yaml:compose.tls-files.yaml
 | shared hostname | `compose.traefik-shared-host.yaml` | routes the CMS, the engine and the monitor on the web client's own hostname instead of separate ones (needs Traefik) |
 | TLS from files | `compose.tls-files.yaml` | your certificate, or a self-signed one minted by `./neops keys` (needs Traefik) |
 | TLS from Let's Encrypt | `compose.tls-acme.yaml` | HTTP-01 certificates (needs Traefik) |
-| OIDC | `compose.oidc.yaml` | login through an external identity provider; disables local password login |
+| OIDC | `compose.oidc.yaml` | login through an external identity provider; local password login is off by default |
 | Keycloak | `compose.keycloak.yaml` | a bundled Keycloak as that identity provider (needs OIDC) |
 | Grafana | `compose.grafana.yaml` | Grafana, on loopback unless routed (needed by metrics and logs) |
 | metrics | `compose.metrics.yaml` | VictoriaMetrics, vmalert, per-service exporters, their Grafana datasource and dashboards (needs Grafana) |
@@ -253,7 +253,8 @@ certificate does not cover it, `./neops up` refuses to proceed until you run `./
 ## OIDC
 
 `compose.oidc.yaml` switches the CMS's auth plugin to `neops_auth_allauth` and disables local
-password login. Two ways to provide the identity provider:
+password login, unless you [keep it](#local-login-next-to-sso). Two ways to provide the identity
+provider:
 
 ### External IdP
 
@@ -354,6 +355,20 @@ The realm import runs only on the very first start. To add users or change clien
 that, use the Keycloak admin console at `NEOPS_KEYCLOAK_URL` (user `admin`, password
 `NEOPS_KEYCLOAK_ADMIN_PASSWORD`): create a user, then assign it roles on the `neops-auth`
 client. Editing the realm export in the repo has no effect on a running deployment.
+
+### Local login next to SSO
+
+To let users with a CMS password log in beside SSO, with either identity provider, set this in
+`.env` and run `./neops up`:
+
+```
+NEOPS_LOCAL_LOGIN_ENABLED=true
+```
+
+Local logins bypass the identity provider's MFA and access policies. Give an account meant for
+password login an email no SSO user has: the first SSO login that matches it by email links the
+two and normally removes the password. The CMS admin site's own login does not depend on this key,
+and without `compose.oidc.yaml` local login is always on.
 
 ## Grafana
 
