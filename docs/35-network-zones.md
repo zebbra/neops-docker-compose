@@ -333,7 +333,8 @@ The access token expires after 15 min, core's default, so a
 long-running script logs in again before each check, or trades its refresh token (valid 7 days,
 and replaced by each use) for a new pair with the `refreshToken(refreshToken:)` mutation. The CMS
 allows 5 logins a minute from one address. A static API key does not work here: the engine accepts
-only the CMS's signed access tokens. With `compose.oidc.yaml`, password login is disabled:
+only the CMS's signed access tokens. With `compose.oidc.yaml`, password login is disabled
+unless [`NEOPS_LOCAL_LOGIN_ENABLED`](20-scenarios.md#local-login-next-to-sso) is set:
 `./neops doctor` then has the CMS issue its token from inside the `cms` container, but compose
 ships no command that hands a script a token, so use the Workers page there.
 

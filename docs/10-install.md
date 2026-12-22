@@ -220,7 +220,8 @@ are separate, and are added per role with
 Without `--yes` the command prints the diff and changes nothing, which is the safe way to see
 what a profile would add. It is additive: a profile widens a role and never revokes a grant.
 
-With `compose.oidc.yaml`, local password login is disabled: users authenticate through your
+With `compose.oidc.yaml`, local password login is disabled unless you set
+[`NEOPS_LOCAL_LOGIN_ENABLED`](20-scenarios.md#local-login-next-to-sso): users authenticate through your
 identity provider, and with the bundled Keycloak overlay you create them in the Keycloak admin
 console and assign them roles on the `neops-auth` client (see [Scenarios](20-scenarios.md#oidc)).
 The role names that arrive in the token still have to exist in the CMS with a scope and

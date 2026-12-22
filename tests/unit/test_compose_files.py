@@ -98,6 +98,14 @@ def test_every_core_service_loads_the_same_plugins_extendable_from_env(files):
     assert plugins["cms"].endswith(" ${NEOPS_CMS_WORKER_PLUGINS:-}")
 
 
+def test_local_login_next_to_sso_is_opt_in_for_every_core_service():
+    services = load(REPO / "compose.oidc.yaml")["services"]
+    values = {name: svc["environment"].get("NEOPS_LOCAL_LOGIN_ENABLED") for name, svc in services.items()}
+    assert values == dict.fromkeys(
+        ("cms-init", "cms", "cms-worker", "cms-beat"), "${NEOPS_LOCAL_LOGIN_ENABLED:-False}"
+    )
+
+
 def test_no_interpolation_of_generated_only_keys():
     generated_only = {
         "DJANGO_ALLOWED_HOSTS",
