@@ -18,11 +18,12 @@ from neops_compose.scenario import BASE_FILE, OVERLAYS, OVERRIDE_FILE, Scenario
 from neops_compose.urls import (
     BASE_URLS,
     LEGACY_WEB_URL,
-    WEB_ALT_URL,
+    WEB_ALT_URLS,
     BadUrl,
     MonitorPlacement,
     PublicUrl,
-    alt_urls,
+    alt_entries,
+    is_alt_key,
     monitor_entrypoint_wanted,
     monitor_placement,
     trusted_proxy_ips,
@@ -67,7 +68,6 @@ PREFIXED_URLS = (
     "NEOPS_GRAFANA_URL",
     LEGACY_WEB_URL,
 )
-GRAFANA_URL = "NEOPS_GRAFANA_URL"
 LOG_BACKEND = "NEOPS_LOG_BACKEND"
 LOG_BACKENDS = ("victorialogs", "loki", "db")
 REMOTE_LOG_BACKENDS = ("victorialogs", "loki")
@@ -151,7 +151,7 @@ def problems(env: Env, scenario: Scenario, repo: Path) -> list[str]:
         out += p
         urls.update(legacy)
     if scenario.web_alt:
-        alt, p = _parse_urls(env, (WEB_ALT_URL,))
+        alt, p = _parse_alt_urls(env)
         out += p
         urls.update(alt)
     out += _log_backend_problems(env, scenario)
@@ -232,10 +232,15 @@ def warnings(env: Env, scenario: Scenario, repo: Path) -> list[str]:
             f"{OVERRIDE_FILE} exists but COMPOSE_FILE does not name it, so compose ignores it: "
             f"append :{OVERRIDE_FILE} to COMPOSE_FILE in .env"
         )
-    if env.is_set(WEB_ALT_URL) and not scenario.web_alt:
+    if env.is_set(WEB_ALT_URLS) and not scenario.web_alt:
         out.append(
-            f"{WEB_ALT_URL} is set, but COMPOSE_FILE has no compose.web-alt.yaml, so nothing serves it: "
+            f"{WEB_ALT_URLS} is set, but COMPOSE_FILE has no compose.web-alt.yaml, so nothing serves them: "
             "add the overlay or remove the key"
+        )
+    if scenario.logs and env.get(LOG_BACKEND) not in ("", "victorialogs"):
+        out.append(
+            f"{LOG_BACKEND}={env.get(LOG_BACKEND)} has no effect with compose.logs.yaml, which sends "
+            "the logs to its VictoriaLogs: remove the key"
         )
     out += _legacy_web_warnings(env, scenario)
     out += _replica_warnings(env)
@@ -389,6 +394,20 @@ def _parse_urls(env: Env, keys: tuple[str, ...]) -> tuple[dict[str, PublicUrl], 
     return urls, out
 
 
+def _parse_alt_urls(env: Env) -> tuple[dict[str, PublicUrl], list[str]]:
+    entries = alt_entries(env)
+    if not entries:
+        return {}, [f"{WEB_ALT_URLS} is required with compose.web-alt.yaml (comma-separated URLs)"]
+    urls: dict[str, PublicUrl] = {}
+    out: list[str] = []
+    for key, raw in entries.items():
+        try:
+            urls[key] = PublicUrl.parse(raw)
+        except BadUrl as exc:
+            out.append(f"{key}: {exc}")
+    return urls, out
+
+
 def _ports(env: Env) -> _Ports:
     try:
         return _Ports(
@@ -523,31 +542,21 @@ def _path_rules(urls: dict[str, PublicUrl], scenario: Scenario) -> list[str]:
 
 
 def _web_alt_rules(urls: dict[str, PublicUrl]) -> list[str]:
-    """The second hostname repeats the paths of NEOPS_WEB_URL, so it is a bare origin and the
-    engine and the monitor must be paths to repeat. Only Grafana may live there instead of on the
-    web client's hostname, under a path that none of the repeated ones contains."""
-    alt = urls.get(WEB_ALT_URL)
-    if alt is None:
+    """An alternative hostname carries its web client alone and repeats the paths that calls, so
+    it is a bare origin no other URL uses, and the engine and the monitor must be such paths."""
+    alts = {key: u for key, u in urls.items() if is_alt_key(key)}
+    if not alts:
         return []
-    out = []
-    if alt.path:
-        out.append(f"{WEB_ALT_URL} must not have a path: it is a second origin for NEOPS_WEB_URL")
-    out += [
-        f"{WEB_ALT_URL} must use another hostname than {key}"
-        for key, u in urls.items()
-        if key not in (WEB_ALT_URL, GRAFANA_URL) and u.host == alt.host
-    ]
-    web = urls["NEOPS_WEB_URL"]
-    grafana = urls.get(GRAFANA_URL)
-    if grafana and grafana.same_origin(alt):
-        if not grafana.path:
-            out.append(f"{GRAFANA_URL} shares its origin with {WEB_ALT_URL} and needs a path prefix")
-        out += _prefix_collisions(alt_urls(urls) | {GRAFANA_URL: grafana})
+    out = [f"{key} must not have a path: a web client owns the hostname" for key, u in alts.items() if u.path]
+    others = {key: u for key, u in urls.items() if key not in alts}
+    for key, alt in alts.items():
+        out += [f"{key} must use another hostname than {k}" for k, u in others.items() if u.host == alt.host]
+        others[key] = alt
     out += [
         f"{key} must be a path of NEOPS_WEB_URL with compose.web-alt.yaml, "
-        f"which serves the same path on {WEB_ALT_URL}"
+        f"which serves the same path on every hostname of {WEB_ALT_URLS}"
         for key in ("NEOPS_ENGINE_URL", "NEOPS_WORKFLOWS_URL")
-        if not urls[key].same_origin(web)
+        if not urls[key].same_origin(urls["NEOPS_WEB_URL"])
     ]
     return out
 

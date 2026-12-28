@@ -361,31 +361,49 @@ def test_the_cms_tasks_profile_opens_cors_for_the_legacy_web_client(tmp_repo):
     assert envfile(paths.generated / "cms.env")["CORS_ORIGIN_ALLOW_ALL"] == "True"
 
 
-TWO_HOSTS = (
+ALT_HOSTS = (
     SHARED_PATHS.replace("compose.tls-files.yaml", "compose.web-alt.yaml:compose.tls-files.yaml")
-    + "NEOPS_WEB_ALT_URL=https://internal.neops.example.com\n"
+    + "NEOPS_WEB_ALT_URLS=https://neops.example.org, https://neops.example.net/\n"
 )
 
 
-def test_the_second_web_client_calls_only_its_own_hostname(tmp_repo):
-    _, paths = run(tmp_repo, TWO_HOSTS)
-    assert envfile(paths.generated / "web-alt.env") == {
-        "FRONTEND_GRAPHQL_ENDPOINT": "https://internal.neops.example.com/graphql",
-        "FRONTEND_FILEAPI_ENDPOINT": "https://internal.neops.example.com/",
-        "FRONTEND_WORKFLOW_MANAGER_URL": "https://internal.neops.example.com/workflows",
-        "FRONTEND_WORKFLOW_ENGINE_URL": "https://internal.neops.example.com/engine",
-    }
-    assert envfile(paths.generated / "monitor-alt.env") == {
-        "MONITOR_BASE_PATH": "/workflows",
-        "ENGINE_BASE_URL": "https://internal.neops.example.com/engine",
-        "WEBCLIENT_ORIGIN": "https://internal.neops.example.com",
-    }
+def test_every_alternative_hostname_gets_a_web_client_that_calls_only_itself(tmp_repo):
+    _, paths = run(tmp_repo, ALT_HOSTS)
+    conf = (paths.generated / "web-alt" / "nginx.conf").read_text()
+    blocks = conf.split("  server {")[1:]
+    assert len(blocks) == 2
+    assert "neops.example.com" not in conf
+    for host, other, block in (
+        ("neops.example.org", "neops.example.net", blocks[0]),
+        ("neops.example.net", "neops.example.org", blocks[1]),
+    ):
+        assert f"server_name {host};" in block and other not in block
+        assert f'"FRONTEND_GRAPHQL_ENDPOINT": "https://{host}/graphql"' in block
+        assert f'"FRONTEND_WORKFLOW_MANAGER_URL": "https://{host}/workflows"' in block
+        assert "location = /workflows/config.js" in block
+        assert (
+            f'{{"apiBaseUrl": "https://{host}/engine", "webclientOrigin": "https://{host}", '
+            '"basePath": "/workflows"}'
+        ) in block
+    assert (paths.generated / "web-alt" / "nginx.conf").stat().st_mode & 0o777 == 0o644
 
 
-def test_core_allows_the_second_hostname_only_with_its_overlay(tmp_repo):
-    _, paths = run(tmp_repo, TWO_HOSTS)
-    hosts = envfile(paths.generated / "cms.env")["DJANGO_ALLOWED_HOSTS"].split(",")
-    assert hosts == ["neops.example.com", "internal.neops.example.com", "cms", "localhost", "127.0.0.1"]
-    _, paths = run(tmp_repo, TWO_HOSTS.replace("compose.web-alt.yaml:", ""))
-    assert "internal" not in (paths.generated / "cms.env").read_text()
+def test_a_changed_alternative_hostname_recreates_its_container(tmp_repo):
+    _, paths = run(tmp_repo, ALT_HOSTS)
+    before = (paths.generated / "web-alt.env").read_text()
+    _, paths = run(tmp_repo, ALT_HOSTS.replace("example.net", "example.info"))
+    assert (paths.generated / "web-alt.env").read_text() != before
+
+
+def test_core_allows_the_alternative_hostnames_only_with_their_overlay(tmp_repo):
+    _, paths = run(tmp_repo, ALT_HOSTS)
+    cms = envfile(paths.generated / "cms.env")
+    public = ["neops.example.com", "neops.example.org", "neops.example.net"]
+    assert cms["DJANGO_ALLOWED_HOSTS"].split(",") == [*public, "cms", "localhost", "127.0.0.1"]
+    assert cms["NEOPS_FRONTEND_CALLBACK_URLS"] == (
+        "https://neops.example.org/auth/callback,https://neops.example.net/auth/callback"
+    )
+    _, paths = run(tmp_repo, ALT_HOSTS.replace("compose.web-alt.yaml:", ""))
+    text = (paths.generated / "cms.env").read_text()
+    assert "example.org" not in text and "NEOPS_FRONTEND_CALLBACK_URLS" not in text
     assert not (paths.generated / "web-alt.env").exists()

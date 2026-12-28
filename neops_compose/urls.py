@@ -16,7 +16,7 @@ _DEFAULT_PORTS = {"http": 80, "https": 443}
 TRUSTED_PROXY_IPS = "NEOPS_TRUSTED_PROXY_IPS"
 BASE_URLS = ("NEOPS_WEB_URL", "NEOPS_CMS_URL", "NEOPS_ENGINE_URL", "NEOPS_WORKFLOWS_URL")
 LEGACY_WEB_URL = "NEOPS_LEGACY_WEB_URL"
-WEB_ALT_URL = "NEOPS_WEB_ALT_URL"
+WEB_ALT_URLS = "NEOPS_WEB_ALT_URLS"
 
 
 class BadUrl(ValueError):
@@ -88,24 +88,31 @@ def public_urls(env: Env, scenario: Scenario) -> dict[str, PublicUrl]:
         keys.append("NEOPS_GRAFANA_URL")
     if scenario.cms_tasks and env.is_set(LEGACY_WEB_URL):
         keys.append(LEGACY_WEB_URL)
+    urls = {key: PublicUrl.parse(env.require(key)) for key in keys}
     if scenario.web_alt:
-        keys.append(WEB_ALT_URL)
-    return {key: PublicUrl.parse(env.require(key)) for key in keys}
+        urls |= {key: PublicUrl.parse(raw) for key, raw in alt_entries(env).items()}
+    return urls
 
 
-def alt_urls(urls: dict[str, PublicUrl]) -> dict[str, PublicUrl]:
-    """The services the second hostname serves, at the same paths as on the web client's own
-    origin; empty without the web-alt overlay. Keycloak and Grafana know one public URL each,
-    and a legacy web client with a hostname of its own keeps it."""
-    alt = urls.get(WEB_ALT_URL)
-    if alt is None:
-        return {}
-    web = urls["NEOPS_WEB_URL"]
-    return {
-        key: replace(alt, path=urls[key].path)
-        for key in (*BASE_URLS, LEGACY_WEB_URL)
-        if key in BASE_URLS or (key in urls and urls[key].same_origin(web))
-    }
+def alt_entries(env: Env) -> dict[str, str]:
+    """The comma-separated NEOPS_WEB_ALT_URLS, each entry under a key that names its position,
+    so that every rule and every reader of public_urls() treats it like a URL key of its own."""
+    entries = [entry.strip() for entry in env.get(WEB_ALT_URLS).split(",")]
+    return {f"{WEB_ALT_URLS} #{n}": entry for n, entry in enumerate(filter(None, entries), start=1)}
+
+
+def is_alt_key(key: str) -> bool:
+    return key.startswith(f"{WEB_ALT_URLS} #")
+
+
+def alt_sites(urls: dict[str, PublicUrl]) -> list[dict[str, PublicUrl]]:
+    """Per alternative hostname the URLs its web client calls: the paths of NEOPS_WEB_URL, on
+    that hostname. Everything else (the admin, Grafana, the legacy web client) has one place."""
+    return [
+        {key: replace(alt, path=urls[key].path) for key in BASE_URLS}
+        for name, alt in urls.items()
+        if is_alt_key(name)
+    ]
 
 
 class MonitorPlacement(Enum):

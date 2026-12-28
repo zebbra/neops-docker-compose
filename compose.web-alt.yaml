@@ -1,22 +1,12 @@
-# Overlay: a second public hostname, NEOPS_WEB_ALT_URL, for example an internal one beside a
-# hostname behind a tunnel that asks for a login of its own. Requires compose.traefik-shared-host.yaml.
-# The web client, the monitor and the legacy web client carry their public URLs in their
-# configuration, so each gets a second container; the CMS and the engine serve both hostnames.
-#
-# The image references repeat the pins of compose.yaml, since YAML anchors end with the file;
-# tests/unit/test_compose_files.py keeps them equal.
-x-logging: &logging
-  driver: json-file
-  options:
-    max-size: "20m"
-    max-file: "5"
-
+# Overlay: alternative public hostnames, NEOPS_WEB_ALT_URLS, each with a web client of its own that
+# calls only that hostname: for example a public one behind a tunnel beside an internal
+# NEOPS_WEB_URL. They serve the web client and what it needs; the admin, Grafana and the legacy web
+# client stay on NEOPS_WEB_URL. Requires compose.traefik-shared-host.yaml.
 x-core-alt-env: &core-alt-env
   # Empty: core then builds the login URL from the request's hostname, which the generated
-  # DJANGO_ALLOWED_HOSTS limits to the two public ones. Set, it would send every login through
+  # DJANGO_ALLOWED_HOSTS limits to the public ones. Set, it would send every login through
   # NEOPS_WEB_URL.
   NEOPS_PUBLIC_URL: ""
-  NEOPS_FRONTEND_CALLBACK_URLS: ${NEOPS_WEB_ALT_URL}/auth/callback
 
 services:
   cms-init:
@@ -30,15 +20,19 @@ services:
 
   engine:
     environment:
-      NEOPS_CORS_ORIGINS: ${NEOPS_WEB_URL},${NEOPS_WORKFLOWS_URL},${NEOPS_WEB_ALT_URL}
+      NEOPS_CORS_ORIGINS: ${NEOPS_WEB_URL},${NEOPS_WORKFLOWS_URL},${NEOPS_WEB_ALT_URLS}
 
+  # One container for all of them: the rendered nginx.conf has a server block per hostname.
   web-alt:
+    # Repeats the pin of compose.yaml, since YAML anchors end with the file;
+    # tests/unit/test_compose_files.py keeps the two equal.
     image: ${NEOPS_WEB_IMAGE:-quay.io/zebbra/neops-web-client:${NEOPS_WEB_TAG:-6.1.0}}
-    environment:
-      FRONTEND_DEVMODE: "false"
     env_file:
+      # The checksum of nginx.conf, so that a changed hostname recreates the container.
       - path: ./generated/web-alt.env
         required: false
+    volumes:
+      - ./generated/web-alt/nginx.conf:/etc/nginx/nginx.conf:ro
     depends_on:
       cms:
         condition: service_healthy
@@ -48,40 +42,11 @@ services:
       timeout: 5s
       retries: 6
       start_period: 10s
-    logging: *logging
-    restart: unless-stopped
-
-  monitor-alt:
-    image: ${NEOPS_MONITOR_IMAGE:-quay.io/zebbra/neops-monitor-app:${NEOPS_MONITOR_TAG:-0.47.0}}
-    env_file:
-      - path: ./generated/monitor-alt.env
-        required: false
-    healthcheck:
-      test: ["CMD-SHELL", "wget -qO- http://127.0.0.1/config.js >/dev/null || exit 1"]
-      interval: 15s
-      timeout: 5s
-      retries: 6
-    logging: *logging
-    restart: unless-stopped
-
-  legacy-web-alt:
-    image: ${NEOPS_LEGACY_WEB_IMAGE:-quay.io/zebbra/neops-legacy-frontend:${NEOPS_LEGACY_WEB_TAG:-3.1.0}}
-    profiles: ["cms-tasks"]
-    environment:
-      FRONTEND_NEOPS_URL: ${NEOPS_WEB_ALT_URL}/graphql
-    env_file:
-      - path: ./generated/legacy-web.env
-        required: false
-    depends_on:
-      cms:
-        condition: service_healthy
-    healthcheck:
-      test: ["CMD-SHELL", "curl -fsS http://127.0.0.1:8080$${FRONTEND_BASE_PATH:-/} >/dev/null || exit 1"]
-      interval: 15s
-      timeout: 5s
-      retries: 6
-      start_period: 10s
-    logging: *logging
+    logging:
+      driver: json-file
+      options:
+        max-size: "20m"
+        max-file: "5"
     restart: unless-stopped
 
   traefik:

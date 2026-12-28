@@ -136,13 +136,13 @@ REAL_MIGRATIONS = Path(__file__).resolve().parents[2] / "migrations"
 GRAFANA_AND_LOGS = "0003_grafana_and_logs_layout"
 
 
-def run_0003(tmp_path, env_text: str) -> tuple[Env, Paths, list[str]]:
-    """Migration 0003 alone against `env_text`, as `./neops up` runs it after a `git pull`."""
+def run_one(tmp_path, env_text: str, migration: str = GRAFANA_AND_LOGS) -> tuple[Env, Paths, list[str]]:
+    """One migration alone against `env_text`, as `./neops up` runs it after a `git pull`."""
     (tmp_path / ".env").write_text(env_text)
     env = Env(tmp_path / ".env")
     paths = Paths.for_repo(tmp_path, env)
     (tmp_path / "migrations").mkdir()
-    name = f"{GRAFANA_AND_LOGS}.py"
+    name = f"{migration}.py"
     (paths.migrations / name).write_text((REAL_MIGRATIONS / name).read_text())
     logs: list[str] = []
     migrate.apply_all(env, paths, State(), log=logs.append)
@@ -157,7 +157,7 @@ METRICS_DOTENV = (
 
 
 def test_0003_puts_the_grafana_overlay_before_the_metrics_overlay_and_keeps_comments(tmp_path):
-    env, _, _ = run_0003(tmp_path, METRICS_DOTENV)
+    env, _, _ = run_one(tmp_path, METRICS_DOTENV)
     assert env.get("COMPOSE_FILE") == (
         "compose.yaml:compose.traefik.yaml:compose.grafana.yaml:compose.metrics.yaml"
     )
@@ -166,7 +166,7 @@ def test_0003_puts_the_grafana_overlay_before_the_metrics_overlay_and_keeps_comm
 
 def test_0003_honours_the_operators_path_separator(tmp_path):
     files = "compose.yaml;compose.expose.yaml;compose.metrics.yaml"
-    env, _, _ = run_0003(tmp_path, f"COMPOSE_PATH_SEPARATOR=;\nCOMPOSE_FILE={files}\n")
+    env, _, _ = run_one(tmp_path, f"COMPOSE_PATH_SEPARATOR=;\nCOMPOSE_FILE={files}\n")
     assert env.get("COMPOSE_FILE").split(";") == [
         "compose.yaml",
         "compose.expose.yaml",
@@ -176,38 +176,38 @@ def test_0003_honours_the_operators_path_separator(tmp_path):
 
 
 def test_0003_leaves_a_file_list_without_metrics_alone(tmp_path):
-    env, _, _ = run_0003(tmp_path, "COMPOSE_FILE=compose.yaml:compose.expose.yaml\n")
+    env, _, _ = run_one(tmp_path, "COMPOSE_FILE=compose.yaml:compose.expose.yaml\n")
     assert env.get("COMPOSE_FILE") == "compose.yaml:compose.expose.yaml"
 
 
 def test_0003_creates_the_log_store_directory(tmp_path):
-    _, paths, _ = run_0003(tmp_path, "")
+    _, paths, _ = run_one(tmp_path, "")
     assert (paths.data / "logs" / "victoria").is_dir()
 
 
 def test_0003_on_a_bare_env_pins_the_database_task_log(tmp_path):
     """An install that never chose a logger class used DbLogger; it keeps it explicitly."""
-    env, _, _ = run_0003(tmp_path, "COMPOSE_FILE=compose.yaml:compose.expose.yaml\n")
+    env, _, _ = run_one(tmp_path, "COMPOSE_FILE=compose.yaml:compose.expose.yaml\n")
     assert env.get("NEOPS_LOG_BACKEND") == "db"
     assert not env.is_set("NEOPS_LOG_RETENTION") and not env.is_set("NEOPS_LOG_CLASS")
 
 
 def test_0003_maps_the_db_logger_class_to_the_db_backend(tmp_path):
-    env, _, _ = run_0003(tmp_path, "NEOPS_LOGGER_CLASS=neops.core.log.loggers.db.DbLogger\n")
+    env, _, _ = run_one(tmp_path, "NEOPS_LOGGER_CLASS=neops.core.log.loggers.db.DbLogger\n")
     assert env.get("NEOPS_LOG_BACKEND") == "db" and not env.is_set("NEOPS_LOG_CLASS")
     assert "NEOPS_LOGGER_CLASS" not in (tmp_path / ".env").read_text()
 
 
 def test_0003_keeps_the_optimized_db_logger_as_the_explicit_class(tmp_path):
     optimized = "neops.core.log.loggers.optimized_db.OptimizedDbLogger"
-    env, _, _ = run_0003(tmp_path, f"NEOPS_LOGGER_CLASS={optimized}\n")
+    env, _, _ = run_one(tmp_path, f"NEOPS_LOGGER_CLASS={optimized}\n")
     assert env.get("NEOPS_LOG_BACKEND") == "db" and env.get("NEOPS_LOG_CLASS") == optimized
     assert "NEOPS_LOGGER_CLASS" not in (tmp_path / ".env").read_text()
 
 
 def test_0003_falls_back_to_the_db_backend_for_any_other_class_and_says_so(tmp_path):
     """Compose never passed a remote store's URL to the CMS, so no other class can have worked."""
-    env, _, logs = run_0003(tmp_path, "NEOPS_LOGGER_CLASS=neops.core.log.loggers.loki.LokiLogger\n")
+    env, _, logs = run_one(tmp_path, "NEOPS_LOGGER_CLASS=neops.core.log.loggers.loki.LokiLogger\n")
     assert env.get("NEOPS_LOG_BACKEND") == "db" and not env.is_set("NEOPS_LOG_CLASS")
     assert any("LokiLogger" in line and "NEOPS_LOG_BACKEND=db" in line for line in logs)
 
@@ -223,7 +223,7 @@ def test_0003_falls_back_to_the_db_backend_for_any_other_class_and_says_so(tmp_p
     ids=["days-set", "days-set-retention-off", "enabled-without-days", "disabled-without-days"],
 )
 def test_0003_carries_the_retention_horizon_over_unchanged(tmp_path, old, enabled, horizon):
-    env, _, _ = run_0003(tmp_path, old)
+    env, _, _ = run_one(tmp_path, old)
     assert env.get("NEOPS_LOG_RETENTION_ENABLED") == enabled
     assert env.get("NEOPS_LOG_RETENTION") == horizon
     assert "EXECUTION_LOG_RETENTION" not in (tmp_path / ".env").read_text()
@@ -232,7 +232,7 @@ def test_0003_carries_the_retention_horizon_over_unchanged(tmp_path, old, enable
 def test_0003_never_lets_an_enabled_retention_fall_to_the_new_30_day_default(tmp_path):
     """The old default was 90 days: 30d here would delete two months of executions on the
     first start after the upgrade."""
-    env, _, _ = run_0003(tmp_path, "COMPOSE_FILE=compose.yaml\nEXECUTION_LOG_RETENTION_ENABLED=True\n")
+    env, _, _ = run_one(tmp_path, "COMPOSE_FILE=compose.yaml\nEXECUTION_LOG_RETENTION_ENABLED=True\n")
     assert env.get("NEOPS_LOG_RETENTION") == "90d"
 
 
@@ -252,7 +252,7 @@ def test_0003_never_lets_an_enabled_retention_fall_to_the_new_30_day_default(tmp
 def test_0003_counts_the_retention_toggle_as_on_exactly_when_the_cms_does(tmp_path, toggle, horizon):
     """The CMS reads the toggle with django-environ's env.bool, where y, ok and any non-zero
     integer are on too; each of those must keep the 90-day horizon."""
-    env, _, _ = run_0003(tmp_path, f"{toggle}\n")
+    env, _, _ = run_one(tmp_path, f"{toggle}\n")
     assert env.get("NEOPS_LOG_RETENTION") == horizon
 
 
@@ -267,7 +267,7 @@ def test_0003_counts_the_retention_toggle_as_on_exactly_when_the_cms_does(tmp_pa
 )
 def test_0003_reads_the_retention_toggle_the_way_compose_does(tmp_path, text, enabled, horizon):
     """Compose takes the last of a duplicated key and allows spaces around `=`."""
-    env, _, _ = run_0003(tmp_path, text)
+    env, _, _ = run_one(tmp_path, text)
     assert env.get("NEOPS_LOG_RETENTION_ENABLED") == enabled
     assert env.get("NEOPS_LOG_RETENTION") == horizon
     assert "EXECUTION_LOG_RETENTION" not in (tmp_path / ".env").read_text()
@@ -279,14 +279,14 @@ def test_0003_keeps_the_logger_class_compose_reads_from_a_duplicated_key(tmp_pat
         f"NEOPS_LOGGER_CLASS={loggers}.db.DbLogger\n"
         f"NEOPS_LOGGER_CLASS={loggers}.optimized_db.OptimizedDbLogger\n"
     )
-    env, _, _ = run_0003(tmp_path, text)
+    env, _, _ = run_one(tmp_path, text)
     assert env.get("NEOPS_LOG_CLASS") == f"{loggers}.optimized_db.OptimizedDbLogger"
     assert "NEOPS_LOGGER_CLASS" not in (tmp_path / ".env").read_text()
 
 
 def test_0003_keeps_a_retention_the_operator_already_set_in_the_new_name(tmp_path):
     text = "NEOPS_LOG_RETENTION_ENABLED=True\nNEOPS_LOG_RETENTION=2w\nEXECUTION_LOG_RETENTION_DAYS=90\n"
-    env, _, _ = run_0003(tmp_path, text)
+    env, _, _ = run_one(tmp_path, text)
     assert env.get("NEOPS_LOG_RETENTION") == "2w"
     assert "EXECUTION_LOG_RETENTION_DAYS" not in (tmp_path / ".env").read_text()
 
@@ -296,8 +296,24 @@ def test_0003_is_a_no_op_when_run_again(tmp_path):
         "NEOPS_LOGGER_CLASS=neops.core.log.loggers.optimized_db.OptimizedDbLogger\n"
         "EXECUTION_LOG_RETENTION_ENABLED=True\n"
     )
-    env, paths, _ = run_0003(tmp_path, text)
+    env, paths, _ = run_one(tmp_path, text)
     once = (tmp_path / ".env").read_text()
     module = migrate.discover(paths.migrations)[0]
     module.apply(migrate.Ctx(tmp_path, paths.data, env, log=lambda m: None))
     assert (tmp_path / ".env").read_text() == once
+
+
+@pytest.mark.parametrize(
+    "overlay, backend, left",
+    [
+        (":compose.grafana.yaml:compose.logs.yaml", "db", ""),
+        ("", "db", "db"),
+        (":compose.grafana.yaml:compose.logs.yaml", "victorialogs", "victorialogs"),
+    ],
+)
+def test_0004_removes_the_db_backend_only_where_the_logs_overlay_overrides_it(
+    tmp_path, overlay, backend, left
+):
+    text = f"COMPOSE_FILE=compose.yaml:compose.expose.yaml{overlay}\nNEOPS_LOG_BACKEND={backend}\n"
+    env, _, _ = run_one(tmp_path, text, "0004_logs_overlay_backend")
+    assert env.get("NEOPS_LOG_BACKEND") == left

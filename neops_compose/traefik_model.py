@@ -5,12 +5,17 @@ from dataclasses import dataclass, replace
 
 from neops_compose.env import Env
 from neops_compose.ports import DEFAULT_HTTPS_PORT, MONITOR_CONTAINER_PORT
-from neops_compose.routes import CORE_DIRECTORY_PREFIXES, CORE_PREFIXES, ENGINE_PUBLIC_WORKER_ROUTES
+from neops_compose.routes import (
+    CORE_DIRECTORY_PREFIXES,
+    CORE_PREFIXES,
+    CORE_WEB_CLIENT_PREFIXES,
+    ENGINE_PUBLIC_WORKER_ROUTES,
+)
 from neops_compose.scenario import Scenario
 from neops_compose.urls import (
     LEGACY_WEB_URL,
     PublicUrl,
-    alt_urls,
+    alt_sites,
     monitor_entrypoint_wanted,
     public_urls,
     trusted_proxy_ips,
@@ -25,12 +30,7 @@ SERVICE_URLS = {
     "keycloak": "http://keycloak:8080",
     "grafana": "http://grafana:3000",
     "web-alt": "http://web-alt:8080",
-    "legacy-web-alt": "http://legacy-web-alt:8080",
-    "monitor-alt": "http://monitor-alt:80",
 }
-# The apps that carry their public URLs in their own configuration: the second hostname needs a
-# container of its own for each. The CMS and the engine serve both hostnames.
-ALT_SERVICES = {"web": "web-alt", "legacy-web": "legacy-web-alt", "monitor": "monitor-alt"}
 DENY_MIDDLEWARE = "deny-worker-api"
 # TEST-NET-1: never routable, so the allow-list matches nobody and Traefik answers 403.
 DENY_RANGE = "192.0.2.1/32"
@@ -148,7 +148,7 @@ def cms_slash_middleware(scheme: str) -> dict[str, dict]:
     }
 
 
-def _cms_routers(layout: _Layout) -> list[Router]:
+def _cms_routers(layout: _Layout, prefixes: tuple[str, ...] = CORE_PREFIXES) -> list[Router]:
     """Shared-hostname mode has no hostname of its own for the CMS, so it claims core's
     prefixes on the web client's host, at a priority that beats the web router."""
     cms = layout.urls["NEOPS_CMS_URL"]
@@ -165,7 +165,7 @@ def _cms_routers(layout: _Layout) -> list[Router]:
             rule=f"Host(`{host}`) && PathPrefix(`{prefix}`)",
             mws=mws,
         )
-        for prefix in CORE_PREFIXES
+        for prefix in prefixes
     ]
 
 
@@ -229,18 +229,24 @@ def _service_routers(layout: _Layout) -> list[Router]:
     ]
 
 
-def _alt_routers(layout: _Layout) -> list[Router]:
-    """The same routes once more on NEOPS_WEB_ALT_URL, the engine's worker API deny included.
-    The paths are the web hostname's, so the middlewares are too."""
-    urls = alt_urls(layout.urls)
-    if not urls:
-        return []
-    alt = replace(layout, urls=urls)
-    routers, _ = _core_routers(alt)
-    return [
-        replace(r, name=f"{r.name}-alt", service=ALT_SERVICES.get(r.service, r.service))
-        for r in routers + _service_routers(alt)
+def _alt_routers(layout: _Layout, n: int) -> list[Router]:
+    """One alternative hostname: its web client and what that calls, the engine's worker API deny
+    included. The paths are NEOPS_WEB_URL's, so the middlewares are too. The monitor is the same
+    container for every hostname; only its config.js differs, and web-alt answers that one."""
+    engine, _ = _engine_routers(layout)
+    monitor, _ = _monitor_router(layout)
+    config = replace(layout.urls["NEOPS_WORKFLOWS_URL"], path="")
+    path = f"{layout.urls['NEOPS_WORKFLOWS_URL'].path}/config.js"
+    routers = [
+        layout.router("web", layout.urls["NEOPS_WEB_URL"], "web-alt", 1),
+        *_cms_routers(layout, CORE_WEB_CLIENT_PREFIXES),
+        *engine,
+        monitor,
+        layout.router(
+            "monitor-config", config, "web-alt", 100, rule=f"{_host_rule(config)} && Path(`{path}`)"
+        ),
     ]
+    return [replace(r, name=f"{r.name}-alt-{n}") for r in routers]
 
 
 def build_traefik(env: Env, scenario: Scenario) -> TraefikConfig:
@@ -254,7 +260,8 @@ def build_traefik(env: Env, scenario: Scenario) -> TraefikConfig:
     )
     routers, middlewares = _core_routers(layout)
     routers += _service_routers(layout)
-    routers += _alt_routers(layout)
+    for n, site in enumerate(alt_sites(urls), start=1):
+        routers += _alt_routers(replace(layout, urls=site), n)
     https_port = int(env.get("NEOPS_HTTPS_PORT", str(DEFAULT_HTTPS_PORT)))
     return TraefikConfig(
         entrypoints=tuple(_entrypoints(layout.secure, https_port, layout.monitor_entrypoint)),

@@ -63,7 +63,7 @@ class Scenario:
 
     @property
     def web_alt(self) -> bool:
-        """A second hostname with web clients of its own, NEOPS_WEB_ALT_URL."""
+        """Alternative hostnames, each with a web client of its own: NEOPS_WEB_ALT_URLS."""
         return self.has("web-alt")
 
     @property

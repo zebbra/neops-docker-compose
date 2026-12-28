@@ -522,17 +522,13 @@ def test_the_web_client_is_told_the_browser_facing_engine_url(tmp_path, overlays
     assert environment["FRONTEND_WORKFLOW_ENGINE_URL"] == engine_url
 
 
-def test_the_second_hostnames_images_are_the_ones_compose_yaml_pins():
-    """YAML anchors end with the file, so compose.web-alt.yaml spells the references out."""
+def test_the_alternative_web_client_is_the_image_compose_yaml_pins():
+    """YAML anchors end with the file, so compose.web-alt.yaml spells the reference out."""
     base, alt = (load(REPO / f)["services"] for f in ("compose.yaml", "compose.web-alt.yaml"))
-    for name in ("web", "monitor", "legacy-web"):
-        assert alt[f"{name}-alt"]["image"] == base[name]["image"], name
+    assert alt["web-alt"]["image"] == base["web"]["image"]
 
 
-def test_core_derives_its_login_url_from_the_request_on_two_hostnames(tmp_path):
+def test_core_derives_its_login_url_from_the_request_with_alternative_hostnames():
     services = load(REPO / "compose.web-alt.yaml")["services"]
     for name in ("cms-init", "cms", "cms-worker", "cms-beat"):
-        assert services[name]["environment"] == {
-            "NEOPS_PUBLIC_URL": "",
-            "NEOPS_FRONTEND_CALLBACK_URLS": "${NEOPS_WEB_ALT_URL}/auth/callback",
-        }, name
+        assert services[name]["environment"] == {"NEOPS_PUBLIC_URL": ""}, name

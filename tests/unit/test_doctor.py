@@ -767,18 +767,20 @@ def test_the_legacy_web_client_is_probed_under_its_path():
     assert ("https://neops.example.com/legacy/", "GET", {}) in http.calls
 
 
-def test_the_second_hostname_is_probed_like_the_first():
-    first = {
+def test_every_alternative_hostname_is_probed_for_its_web_client_but_not_the_admin():
+    raw = {
         "NEOPS_WEB_URL": "https://neops.example.com",
         "NEOPS_CMS_URL": "https://neops.example.com",
         "NEOPS_ENGINE_URL": "https://neops.example.com/engine",
         "NEOPS_WORKFLOWS_URL": "https://neops.example.com/workflows",
+        "NEOPS_WEB_ALT_URLS #1": "https://neops.example.org",
+        "NEOPS_WEB_ALT_URLS #2": "https://neops.example.net",
     }
-    both = {k: PublicUrl.parse(v) for k, v in first.items()}
-    both["NEOPS_WEB_ALT_URL"] = PublicUrl.parse("https://internal.neops.example.com")
     http = healthy()
-    names = [p.name for p in doctor.http_probes(both, http)]
-    own = [n for n in names if not n.endswith(" (alt)")]
-    assert names == own + [f"{n} (alt)" for n in own]
-    assert ("https://internal.neops.example.com/graphql", "POST", {}) in http.calls
-    assert ("https://internal.neops.example.com/engine/blackboard/job", "POST", {}) in http.calls
+    names = [p.name for p in doctor.http_probes({k: PublicUrl.parse(v) for k, v in raw.items()}, http)]
+    own = [n for n in names if "(neops.example" not in n]
+    repeated = [n for n in own if n != "cms admin"]
+    assert names == own + [f"{n} (neops.example.{tld})" for tld in ("org", "net") for n in repeated]
+    for tld in ("org", "net"):
+        assert (f"https://neops.example.{tld}/graphql", "POST", {}) in http.calls
+        assert (f"https://neops.example.{tld}/engine/blackboard/job", "POST", {}) in http.calls
