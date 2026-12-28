@@ -765,3 +765,20 @@ def test_the_legacy_web_client_is_probed_under_its_path():
     http = healthy({"/": (200, '<html><script src="/legacy/injectEnv.js"></script></html>')})
     doctor.http_probes(legacy, http)
     assert ("https://neops.example.com/legacy/", "GET", {}) in http.calls
+
+
+def test_the_second_hostname_is_probed_like_the_first():
+    first = {
+        "NEOPS_WEB_URL": "https://neops.example.com",
+        "NEOPS_CMS_URL": "https://neops.example.com",
+        "NEOPS_ENGINE_URL": "https://neops.example.com/engine",
+        "NEOPS_WORKFLOWS_URL": "https://neops.example.com/workflows",
+    }
+    both = {k: PublicUrl.parse(v) for k, v in first.items()}
+    both["NEOPS_WEB_ALT_URL"] = PublicUrl.parse("https://internal.neops.example.com")
+    http = healthy()
+    names = [p.name for p in doctor.http_probes(both, http)]
+    own = [n for n in names if not n.endswith(" (alt)")]
+    assert names == own + [f"{n} (alt)" for n in own]
+    assert ("https://internal.neops.example.com/graphql", "POST", {}) in http.calls
+    assert ("https://internal.neops.example.com/engine/blackboard/job", "POST", {}) in http.calls

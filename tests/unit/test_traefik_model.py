@@ -252,3 +252,60 @@ def test_the_legacy_web_client_is_routed_only_with_its_profile_and_its_url(tmp_p
     for c in (without_profile, without_url):
         assert "legacy-web" not in by_name(c)
         assert "legacy-web" not in c.services
+
+
+TWO_HOSTS = """
+COMPOSE_FILE=compose.yaml:compose.traefik.yaml:compose.traefik-shared-host.yaml:compose.web-alt.yaml:compose.tls-files.yaml:compose.grafana.yaml
+NEOPS_WEB_URL=https://neops.example.com
+NEOPS_CMS_URL=https://neops.example.com
+NEOPS_ENGINE_URL=https://neops.example.com/engine
+NEOPS_WORKFLOWS_URL=https://neops.example.com/workflows
+NEOPS_GRAFANA_URL=https://neops.example.com/grafana
+NEOPS_WEB_ALT_URL=https://internal.neops.example.com
+COMPOSE_PROFILES=cms-tasks
+NEOPS_LEGACY_WEB_URL=https://neops.example.com/legacy
+"""
+
+
+def test_the_second_hostname_repeats_every_route_with_its_own_web_clients(tmp_path):
+    c = cfg(tmp_path, TWO_HOSTS)
+    routers = by_name(c)
+    own = {name for name in routers if not name.endswith("-alt")} - {"grafana"}
+    assert {name for name in routers if name.endswith("-alt")} == {f"{name}-alt" for name in own}
+    for name in own:
+        first, second = routers[name], routers[f"{name}-alt"]
+        assert second.rule == first.rule.replace("`neops.example.com`", "`internal.neops.example.com`")
+        assert (second.priority, second.middlewares, second.tls) == (
+            first.priority,
+            first.middlewares,
+            first.tls,
+        )
+    services = {name: routers[f"{name}-alt"].service for name in ("web", "monitor", "legacy-web", "engine")}
+    assert services == {
+        "web": "web-alt",
+        "monitor": "monitor-alt",
+        "legacy-web": "legacy-web-alt",
+        "engine": "engine",
+    }
+    assert c.services["web-alt"] == "http://web-alt:8080"
+
+
+def test_the_worker_api_is_denied_on_the_second_hostname_too(tmp_path):
+    deny = by_name(cfg(tmp_path, TWO_HOSTS))["engine-deny-worker-api-alt"]
+    assert deny.rule == worker_deny_rule("internal.neops.example.com", "/engine")
+    assert deny.middlewares == ("deny-worker-api",)
+
+
+def test_a_legacy_web_client_on_its_own_hostname_is_not_repeated(tmp_path):
+    text = TWO_HOSTS.replace("https://neops.example.com/legacy", "https://legacy.neops.example.com")
+    assert "legacy-web-alt" not in by_name(cfg(tmp_path, text))
+
+
+def test_grafana_on_the_second_hostname_is_routed_there_only(tmp_path):
+    text = TWO_HOSTS.replace(
+        "https://neops.example.com/grafana", "https://internal.neops.example.com/grafana"
+    )
+    routers = by_name(cfg(tmp_path, text))
+    assert routers["grafana"].rule == "Host(`internal.neops.example.com`) && PathPrefix(`/grafana`)"
+    assert routers["grafana"].priority > routers["web-alt"].priority
+    assert "grafana-alt" not in routers

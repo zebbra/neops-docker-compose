@@ -18,9 +18,11 @@ from neops_compose.scenario import BASE_FILE, OVERLAYS, OVERRIDE_FILE, Scenario
 from neops_compose.urls import (
     BASE_URLS,
     LEGACY_WEB_URL,
+    WEB_ALT_URL,
     BadUrl,
     MonitorPlacement,
     PublicUrl,
+    alt_urls,
     monitor_entrypoint_wanted,
     monitor_placement,
     trusted_proxy_ips,
@@ -65,6 +67,7 @@ PREFIXED_URLS = (
     "NEOPS_GRAFANA_URL",
     LEGACY_WEB_URL,
 )
+GRAFANA_URL = "NEOPS_GRAFANA_URL"
 LOG_BACKEND = "NEOPS_LOG_BACKEND"
 LOG_BACKENDS = ("victorialogs", "loki", "db")
 REMOTE_LOG_BACKENDS = ("victorialogs", "loki")
@@ -147,6 +150,10 @@ def problems(env: Env, scenario: Scenario, repo: Path) -> list[str]:
         legacy, p = _parse_urls(env, (LEGACY_WEB_URL,))
         out += p
         urls.update(legacy)
+    if scenario.web_alt:
+        alt, p = _parse_urls(env, (WEB_ALT_URL,))
+        out += p
+        urls.update(alt)
     out += _log_backend_problems(env, scenario)
     out += _log_retention_problems(env)
     out += _replica_problems(env, scenario)
@@ -186,6 +193,13 @@ def _overlay_problems(scenario: Scenario, repo: Path) -> list[str]:
     for name in ("tls-files", "tls-acme", "shared-host"):
         if scenario.has(name) and not scenario.has("traefik"):
             out.append(f"{OVERLAYS[name]} requires compose.traefik.yaml")
+    if scenario.web_alt and not scenario.shared_host:
+        out.append(f"{OVERLAYS['web-alt']} requires compose.traefik-shared-host.yaml")
+    if scenario.web_alt and scenario.keycloak:
+        out.append(
+            "compose.web-alt.yaml does not work with compose.keycloak.yaml: the bundled Keycloak "
+            "answers on one hostname only"
+        )
     if scenario.keycloak and not scenario.oidc:
         out.append("compose.keycloak.yaml requires compose.oidc.yaml")
     if scenario.logs and not scenario.grafana:
@@ -217,6 +231,11 @@ def warnings(env: Env, scenario: Scenario, repo: Path) -> list[str]:
         out.append(
             f"{OVERRIDE_FILE} exists but COMPOSE_FILE does not name it, so compose ignores it: "
             f"append :{OVERRIDE_FILE} to COMPOSE_FILE in .env"
+        )
+    if env.is_set(WEB_ALT_URL) and not scenario.web_alt:
+        out.append(
+            f"{WEB_ALT_URL} is set, but COMPOSE_FILE has no compose.web-alt.yaml, so nothing serves it: "
+            "add the overlay or remove the key"
         )
     out += _legacy_web_warnings(env, scenario)
     out += _replica_warnings(env)
@@ -424,7 +443,7 @@ def _tls_terminated_upstream(env: Env, scenario: Scenario) -> bool:
 def _url_rules(
     urls: dict[str, PublicUrl], scenario: Scenario, ports: _Ports, behind_proxy: bool
 ) -> list[str]:
-    out = _cms_rules(urls, scenario) + _path_rules(urls, scenario)
+    out = _cms_rules(urls, scenario) + _path_rules(urls, scenario) + _web_alt_rules(urls)
     if behind_proxy:
         return out + _upstream_proxy_rules(urls, scenario, ports)
     return out + _traefik_rules(urls, scenario, ports)
@@ -500,6 +519,36 @@ def _path_rules(urls: dict[str, PublicUrl], scenario: Scenario) -> list[str]:
                     f"{key} has a path but hostname-per-service routing is selected; "
                     "paths need compose.traefik-shared-host.yaml"
                 )
+    return out
+
+
+def _web_alt_rules(urls: dict[str, PublicUrl]) -> list[str]:
+    """The second hostname repeats the paths of NEOPS_WEB_URL, so it is a bare origin and the
+    engine and the monitor must be paths to repeat. Only Grafana may live there instead of on the
+    web client's hostname, under a path that none of the repeated ones contains."""
+    alt = urls.get(WEB_ALT_URL)
+    if alt is None:
+        return []
+    out = []
+    if alt.path:
+        out.append(f"{WEB_ALT_URL} must not have a path: it is a second origin for NEOPS_WEB_URL")
+    out += [
+        f"{WEB_ALT_URL} must use another hostname than {key}"
+        for key, u in urls.items()
+        if key not in (WEB_ALT_URL, GRAFANA_URL) and u.host == alt.host
+    ]
+    web = urls["NEOPS_WEB_URL"]
+    grafana = urls.get(GRAFANA_URL)
+    if grafana and grafana.same_origin(alt):
+        if not grafana.path:
+            out.append(f"{GRAFANA_URL} shares its origin with {WEB_ALT_URL} and needs a path prefix")
+        out += _prefix_collisions(alt_urls(urls) | {GRAFANA_URL: grafana})
+    out += [
+        f"{key} must be a path of NEOPS_WEB_URL with compose.web-alt.yaml, "
+        f"which serves the same path on {WEB_ALT_URL}"
+        for key in ("NEOPS_ENGINE_URL", "NEOPS_WORKFLOWS_URL")
+        if not urls[key].same_origin(web)
+    ]
     return out
 
 

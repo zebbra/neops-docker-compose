@@ -726,3 +726,80 @@ def test_sync_without_schema_must_be_a_boolean(tmp_repo, value):
 def test_sync_without_schema_accepts_booleans(tmp_repo, value):
     env, sc = make(tmp_repo, GOOD + f"NEOPS_ELASTIC_SYNC_WITHOUT_SCHEMA={value}\n")
     assert problems(env, sc, tmp_repo) == []
+
+
+def two_hosts(alt: str) -> str:
+    """The shared-host .env with the monitor under a path, plus the second hostname."""
+    return (
+        UPSTREAM_TLS.replace(
+            "shared-host.yaml", "shared-host.yaml:compose.web-alt.yaml:compose.tls-files.yaml"
+        )
+        .replace("NEOPS_HTTP_PORT=8080\n", "NEOPS_TLS_SELF_SIGNED=true\n")
+        .replace("NEOPS_TRUSTED_PROXY_IPS=100.111.0.0/16\n", alt and f"NEOPS_WEB_ALT_URL={alt}\n")
+    )
+
+
+def test_a_second_hostname_is_accepted(tmp_repo):
+    env, sc = make(tmp_repo, two_hosts("https://internal.neops.example.com"))
+    assert problems(env, sc, tmp_repo) == []
+    assert warnings(env, sc, tmp_repo) == []
+
+
+@pytest.mark.parametrize(
+    "alt, message",
+    [
+        ("", "NEOPS_WEB_ALT_URL is required"),
+        ("https://internal.neops.example.com/neops", "NEOPS_WEB_ALT_URL must not have a path"),
+        ("https://neops.example.com", "NEOPS_WEB_ALT_URL must use another hostname than NEOPS_WEB_URL"),
+        ("http://internal.neops.example.com", "NEOPS_WEB_ALT_URL must use https://"),
+        ("https://internal.neops.example.com:8444", "NEOPS_WEB_ALT_URL must use port NEOPS_HTTPS_PORT"),
+    ],
+)
+def test_a_second_hostname_that_cannot_work_is_refused(tmp_repo, alt, message):
+    env, sc = make(tmp_repo, two_hosts(alt))
+    assert any(message in p for p in problems(env, sc, tmp_repo)), problems(env, sc, tmp_repo)
+
+
+def test_a_second_hostname_needs_paths_it_can_repeat(tmp_repo):
+    text = two_hosts("https://internal.neops.example.com").replace(
+        "https://neops.example.com/engine", "https://engine.neops.example.com"
+    )
+    env, sc = make(tmp_repo, text)
+    assert any("NEOPS_ENGINE_URL must be a path of NEOPS_WEB_URL" in p for p in problems(env, sc, tmp_repo))
+
+
+def test_the_second_hostname_overlay_names_what_it_needs(tmp_repo):
+    text = two_hosts("https://internal.neops.example.com")
+    env, sc = make(tmp_repo, text.replace("compose.traefik-shared-host.yaml:", ""))
+    assert any("compose.web-alt.yaml requires" in p for p in problems(env, sc, tmp_repo))
+    env, sc = make(
+        tmp_repo, text.replace("compose.web-alt.yaml", "compose.web-alt.yaml:compose.keycloak.yaml")
+    )
+    assert any("compose.web-alt.yaml does not work with" in p for p in problems(env, sc, tmp_repo))
+
+
+def test_a_second_hostname_without_its_overlay_warns(tmp_repo):
+    text = two_hosts("https://internal.neops.example.com").replace("compose.web-alt.yaml:", "")
+    env, sc = make(tmp_repo, text)
+    assert problems(env, sc, tmp_repo) == []
+    assert any("NEOPS_WEB_ALT_URL is set" in w for w in warnings(env, sc, tmp_repo))
+
+
+GRAFANA_ON_ALT = "NEOPS_GRAFANA_ADMIN_PASSWORD=a1b2c3d4e5f6a1b2c3d4e5f9\nNEOPS_GRAFANA_URL="
+
+
+@pytest.mark.parametrize(
+    "path, message",
+    [
+        ("/grafana", None),
+        ("", "NEOPS_GRAFANA_URL shares its origin with NEOPS_WEB_ALT_URL and needs a path prefix"),
+        ("/engine", "NEOPS_ENGINE_URL (/engine) and NEOPS_GRAFANA_URL (/engine) overlap"),
+        ("/admin", "NEOPS_GRAFANA_URL path /admin is reserved"),
+    ],
+)
+def test_grafana_may_live_on_the_second_hostname_only(tmp_repo, path, message):
+    alt = "https://internal.neops.example.com"
+    text = two_hosts(alt).replace("compose.tls-files.yaml", "compose.tls-files.yaml:compose.grafana.yaml")
+    env, sc = make(tmp_repo, f"{text}{GRAFANA_ON_ALT}{alt}{path}\n")
+    found = problems(env, sc, tmp_repo)
+    assert found == [] if message is None else any(message in p for p in found), found

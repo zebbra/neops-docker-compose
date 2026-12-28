@@ -19,6 +19,7 @@ COMPOSE_FILE=compose.yaml:compose.traefik.yaml:compose.tls-files.yaml
 | external proxy | `compose.expose.yaml` | publishes each service on `127.0.0.1:<port>` for a reverse proxy you run |
 | Traefik | `compose.traefik.yaml` | a bundled Traefik that terminates TLS and routes by hostname |
 | shared hostname | `compose.traefik-shared-host.yaml` | routes the CMS, the engine and the monitor on the web client's own hostname instead of separate ones (needs Traefik) |
+| second hostname | `compose.web-alt.yaml` | the same Neops on `NEOPS_WEB_ALT_URL` too, with web clients of its own (needs the shared hostname) |
 | TLS from files | `compose.tls-files.yaml` | your certificate, or a self-signed one minted by `./neops keys` (needs Traefik) |
 | TLS from Let's Encrypt | `compose.tls-acme.yaml` | HTTP-01 certificates (needs Traefik) |
 | OIDC | `compose.oidc.yaml` | login through an external identity provider; local password login is off by default |
@@ -194,6 +195,40 @@ Two shapes are valid for `NEOPS_WORKFLOWS_URL` here:
 | the web hostname on its own port | `NEOPS_WORKFLOWS_URL=https://neops.example.com:8443` and `NEOPS_MONITOR_PORT=8443` | that port, as a second Traefik entrypoint (`examples/traefik-shared-host-tls-files.env`) |
 
 Setting `NEOPS_MONITOR_PORT` with the path shape is refused: nothing would listen on it.
+
+### Two hostnames
+
+`compose.web-alt.yaml` serves the same Neops on a second hostname, for example an internal one
+beside a public one behind a tunnel or an access proxy (`examples/traefik-two-hostnames.env`):
+
+```
+COMPOSE_FILE=compose.yaml:compose.traefik.yaml:compose.traefik-shared-host.yaml:compose.web-alt.yaml:compose.tls-files.yaml:compose.grafana.yaml:compose.logs.yaml
+NEOPS_WEB_URL=https://neops.example.com
+NEOPS_WEB_ALT_URL=https://internal.neops.example.com           # no path
+NEOPS_GRAFANA_URL=https://internal.neops.example.com/grafana   # on one of the two
+```
+
+The paths of `NEOPS_WEB_URL` (`/engine`, `/workflows`, and `/legacy` with the `cms-tasks` profile)
+repeat on the second hostname. The web client, the monitor and the legacy web client run once per
+hostname and call only their own, so a browser on one never needs to reach the other. The CMS and
+the engine serve both, and a user is the same user on both, but logs in on each. Grafana has
+one public URL, a path of either hostname: on the internal one it is not reachable from the
+public one. The engine and the monitor must be paths of `NEOPS_WEB_URL`, and the bundled
+Keycloak is not supported.
+
+With `compose.oidc.yaml`, each hostname logs in through itself. Register both callbacks at the
+identity provider:
+
+```
+<NEOPS_WEB_URL>/accounts/oidc/<NEOPS_OIDC_PROVIDER_ID>/login/callback/
+<NEOPS_WEB_ALT_URL>/accounts/oidc/<NEOPS_OIDC_PROVIDER_ID>/login/callback/
+<NEOPS_WEB_URL>/login
+<NEOPS_WEB_ALT_URL>/login
+```
+
+The certificate must cover both hostnames. When you add the overlay to an installation with a
+self-signed certificate, run `./neops rotate tls` first. Let's Encrypt validates every hostname from the
+internet, so an internal one needs `compose.tls-files.yaml`.
 
 ### Behind a proxy that terminates TLS
 

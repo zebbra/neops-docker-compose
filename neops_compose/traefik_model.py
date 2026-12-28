@@ -1,7 +1,7 @@
 from __future__ import annotations
 
 import re
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 
 from neops_compose.env import Env
 from neops_compose.ports import DEFAULT_HTTPS_PORT, MONITOR_CONTAINER_PORT
@@ -10,6 +10,7 @@ from neops_compose.scenario import Scenario
 from neops_compose.urls import (
     LEGACY_WEB_URL,
     PublicUrl,
+    alt_urls,
     monitor_entrypoint_wanted,
     public_urls,
     trusted_proxy_ips,
@@ -23,7 +24,13 @@ SERVICE_URLS = {
     "monitor": "http://monitor:80",
     "keycloak": "http://keycloak:8080",
     "grafana": "http://grafana:3000",
+    "web-alt": "http://web-alt:8080",
+    "legacy-web-alt": "http://legacy-web-alt:8080",
+    "monitor-alt": "http://monitor-alt:80",
 }
+# The apps that carry their public URLs in their own configuration: the second hostname needs a
+# container of its own for each. The CMS and the engine serve both hostnames.
+ALT_SERVICES = {"web": "web-alt", "legacy-web": "legacy-web-alt", "monitor": "monitor-alt"}
 DENY_MIDDLEWARE = "deny-worker-api"
 # TEST-NET-1: never routable, so the allow-list matches nobody and Traefik answers 403.
 DENY_RANGE = "192.0.2.1/32"
@@ -222,6 +229,20 @@ def _service_routers(layout: _Layout) -> list[Router]:
     ]
 
 
+def _alt_routers(layout: _Layout) -> list[Router]:
+    """The same routes once more on NEOPS_WEB_ALT_URL, the engine's worker API deny included.
+    The paths are the web hostname's, so the middlewares are too."""
+    urls = alt_urls(layout.urls)
+    if not urls:
+        return []
+    alt = replace(layout, urls=urls)
+    routers, _ = _core_routers(alt)
+    return [
+        replace(r, name=f"{r.name}-alt", service=ALT_SERVICES.get(r.service, r.service))
+        for r in routers + _service_routers(alt)
+    ]
+
+
 def build_traefik(env: Env, scenario: Scenario) -> TraefikConfig:
     tls = scenario.tls
     urls = public_urls(env, scenario)
@@ -233,6 +254,7 @@ def build_traefik(env: Env, scenario: Scenario) -> TraefikConfig:
     )
     routers, middlewares = _core_routers(layout)
     routers += _service_routers(layout)
+    routers += _alt_routers(layout)
     https_port = int(env.get("NEOPS_HTTPS_PORT", str(DEFAULT_HTTPS_PORT)))
     return TraefikConfig(
         entrypoints=tuple(_entrypoints(layout.secure, https_port, layout.monitor_entrypoint)),

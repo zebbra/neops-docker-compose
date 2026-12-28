@@ -5,13 +5,13 @@ import json
 import socket
 import ssl
 import time
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 
 from neops_compose.compose import ComposeError
 from neops_compose.context import Ctx
 from neops_compose.rules import writes_to_log_store
 from neops_compose.token import mint_access_token
-from neops_compose.urls import BASE_URLS, LEGACY_WEB_URL, PublicUrl, public_urls
+from neops_compose.urls import BASE_URLS, LEGACY_WEB_URL, PublicUrl, alt_urls, public_urls
 
 ONE_SHOTS = {"cms-init"}
 NAME_WIDTH = 28
@@ -279,6 +279,9 @@ def _specs(urls: dict[str, PublicUrl]) -> list[ProbeSpec]:
 def http_probes(urls: dict[str, PublicUrl], http: Http, deny_severity: str = "fail") -> list[Probe]:
     probes = [_probe_get(http, spec) for spec in _specs(urls)]
     probes += [_deny_probe(urls["NEOPS_ENGINE_URL"], http, name, deny_severity) for name in DENY_PATHS]
+    alt = alt_urls(urls)
+    if alt:
+        probes += [replace(p, name=f"{p.name} (alt)") for p in http_probes(alt, http, deny_severity)]
     return probes
 
 

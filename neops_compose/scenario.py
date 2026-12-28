@@ -9,6 +9,7 @@ OVERLAYS: dict[str, str] = {
     "expose": "compose.expose.yaml",
     "traefik": "compose.traefik.yaml",
     "shared-host": "compose.traefik-shared-host.yaml",
+    "web-alt": "compose.web-alt.yaml",
     "tls-files": "compose.tls-files.yaml",
     "tls-acme": "compose.tls-acme.yaml",
     "oidc": "compose.oidc.yaml",
@@ -59,6 +60,11 @@ class Scenario:
     @property
     def shared_host(self) -> bool:
         return self.has("shared-host")
+
+    @property
+    def web_alt(self) -> bool:
+        """A second hostname with web clients of its own, NEOPS_WEB_ALT_URL."""
+        return self.has("web-alt")
 
     @property
     def oidc(self) -> bool:

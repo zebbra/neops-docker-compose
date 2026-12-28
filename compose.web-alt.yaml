@@ -1,0 +1,90 @@
+# Overlay: a second public hostname, NEOPS_WEB_ALT_URL, for example an internal one beside a
+# hostname behind a tunnel that asks for a login of its own. Requires compose.traefik-shared-host.yaml.
+# The web client, the monitor and the legacy web client carry their public URLs in their
+# configuration, so each gets a second container; the CMS and the engine serve both hostnames.
+#
+# The image references repeat the pins of compose.yaml, since YAML anchors end with the file;
+# tests/unit/test_compose_files.py keeps them equal.
+x-logging: &logging
+  driver: json-file
+  options:
+    max-size: "20m"
+    max-file: "5"
+
+x-core-alt-env: &core-alt-env
+  # Empty: core then builds the login URL from the request's hostname, which the generated
+  # DJANGO_ALLOWED_HOSTS limits to the two public ones. Set, it would send every login through
+  # NEOPS_WEB_URL.
+  NEOPS_PUBLIC_URL: ""
+  NEOPS_FRONTEND_CALLBACK_URLS: ${NEOPS_WEB_ALT_URL}/auth/callback
+
+services:
+  cms-init:
+    environment: *core-alt-env
+  cms:
+    environment: *core-alt-env
+  cms-worker:
+    environment: *core-alt-env
+  cms-beat:
+    environment: *core-alt-env
+
+  engine:
+    environment:
+      NEOPS_CORS_ORIGINS: ${NEOPS_WEB_URL},${NEOPS_WORKFLOWS_URL},${NEOPS_WEB_ALT_URL}
+
+  web-alt:
+    image: ${NEOPS_WEB_IMAGE:-quay.io/zebbra/neops-web-client:${NEOPS_WEB_TAG:-6.1.0}}
+    environment:
+      FRONTEND_DEVMODE: "false"
+    env_file:
+      - path: ./generated/web-alt.env
+        required: false
+    depends_on:
+      cms:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD-SHELL", "curl -fsS http://127.0.0.1:8080/ >/dev/null || exit 1"]
+      interval: 15s
+      timeout: 5s
+      retries: 6
+      start_period: 10s
+    logging: *logging
+    restart: unless-stopped
+
+  monitor-alt:
+    image: ${NEOPS_MONITOR_IMAGE:-quay.io/zebbra/neops-monitor-app:${NEOPS_MONITOR_TAG:-0.47.0}}
+    env_file:
+      - path: ./generated/monitor-alt.env
+        required: false
+    healthcheck:
+      test: ["CMD-SHELL", "wget -qO- http://127.0.0.1/config.js >/dev/null || exit 1"]
+      interval: 15s
+      timeout: 5s
+      retries: 6
+    logging: *logging
+    restart: unless-stopped
+
+  legacy-web-alt:
+    image: ${NEOPS_LEGACY_WEB_IMAGE:-quay.io/zebbra/neops-legacy-frontend:${NEOPS_LEGACY_WEB_TAG:-3.1.0}}
+    profiles: ["cms-tasks"]
+    environment:
+      FRONTEND_NEOPS_URL: ${NEOPS_WEB_ALT_URL}/graphql
+    env_file:
+      - path: ./generated/legacy-web.env
+        required: false
+    depends_on:
+      cms:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD-SHELL", "curl -fsS http://127.0.0.1:8080$${FRONTEND_BASE_PATH:-/} >/dev/null || exit 1"]
+      interval: 15s
+      timeout: 5s
+      retries: 6
+      start_period: 10s
+    logging: *logging
+    restart: unless-stopped
+
+  traefik:
+    depends_on:
+      web-alt:
+        condition: service_healthy

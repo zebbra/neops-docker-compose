@@ -1,7 +1,7 @@
 from __future__ import annotations
 
 import re
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from enum import Enum
 from urllib.parse import urlsplit
 
@@ -16,6 +16,7 @@ _DEFAULT_PORTS = {"http": 80, "https": 443}
 TRUSTED_PROXY_IPS = "NEOPS_TRUSTED_PROXY_IPS"
 BASE_URLS = ("NEOPS_WEB_URL", "NEOPS_CMS_URL", "NEOPS_ENGINE_URL", "NEOPS_WORKFLOWS_URL")
 LEGACY_WEB_URL = "NEOPS_LEGACY_WEB_URL"
+WEB_ALT_URL = "NEOPS_WEB_ALT_URL"
 
 
 class BadUrl(ValueError):
@@ -87,7 +88,24 @@ def public_urls(env: Env, scenario: Scenario) -> dict[str, PublicUrl]:
         keys.append("NEOPS_GRAFANA_URL")
     if scenario.cms_tasks and env.is_set(LEGACY_WEB_URL):
         keys.append(LEGACY_WEB_URL)
+    if scenario.web_alt:
+        keys.append(WEB_ALT_URL)
     return {key: PublicUrl.parse(env.require(key)) for key in keys}
+
+
+def alt_urls(urls: dict[str, PublicUrl]) -> dict[str, PublicUrl]:
+    """The services the second hostname serves, at the same paths as on the web client's own
+    origin; empty without the web-alt overlay. Keycloak and Grafana know one public URL each,
+    and a legacy web client with a hostname of its own keeps it."""
+    alt = urls.get(WEB_ALT_URL)
+    if alt is None:
+        return {}
+    web = urls["NEOPS_WEB_URL"]
+    return {
+        key: replace(alt, path=urls[key].path)
+        for key in (*BASE_URLS, LEGACY_WEB_URL)
+        if key in BASE_URLS or (key in urls and urls[key].same_origin(web))
+    }
 
 
 class MonitorPlacement(Enum):

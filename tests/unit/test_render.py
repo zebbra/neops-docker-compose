@@ -359,3 +359,33 @@ def test_the_cms_tasks_profile_opens_cors_for_the_legacy_web_client(tmp_repo):
     """The legacy web client never shares the CMS's origin, even where the web client does."""
     _, paths = run(tmp_repo, EXPOSE_SHARED + "COMPOSE_PROFILES=cms-tasks\n")
     assert envfile(paths.generated / "cms.env")["CORS_ORIGIN_ALLOW_ALL"] == "True"
+
+
+TWO_HOSTS = (
+    SHARED_PATHS.replace("compose.tls-files.yaml", "compose.web-alt.yaml:compose.tls-files.yaml")
+    + "NEOPS_WEB_ALT_URL=https://internal.neops.example.com\n"
+)
+
+
+def test_the_second_web_client_calls_only_its_own_hostname(tmp_repo):
+    _, paths = run(tmp_repo, TWO_HOSTS)
+    assert envfile(paths.generated / "web-alt.env") == {
+        "FRONTEND_GRAPHQL_ENDPOINT": "https://internal.neops.example.com/graphql",
+        "FRONTEND_FILEAPI_ENDPOINT": "https://internal.neops.example.com/",
+        "FRONTEND_WORKFLOW_MANAGER_URL": "https://internal.neops.example.com/workflows",
+        "FRONTEND_WORKFLOW_ENGINE_URL": "https://internal.neops.example.com/engine",
+    }
+    assert envfile(paths.generated / "monitor-alt.env") == {
+        "MONITOR_BASE_PATH": "/workflows",
+        "ENGINE_BASE_URL": "https://internal.neops.example.com/engine",
+        "WEBCLIENT_ORIGIN": "https://internal.neops.example.com",
+    }
+
+
+def test_core_allows_the_second_hostname_only_with_its_overlay(tmp_repo):
+    _, paths = run(tmp_repo, TWO_HOSTS)
+    hosts = envfile(paths.generated / "cms.env")["DJANGO_ALLOWED_HOSTS"].split(",")
+    assert hosts == ["neops.example.com", "internal.neops.example.com", "cms", "localhost", "127.0.0.1"]
+    _, paths = run(tmp_repo, TWO_HOSTS.replace("compose.web-alt.yaml:", ""))
+    assert "internal" not in (paths.generated / "cms.env").read_text()
+    assert not (paths.generated / "web-alt.env").exists()
