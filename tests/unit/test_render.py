@@ -407,3 +407,30 @@ def test_core_allows_the_alternative_hostnames_only_with_their_overlay(tmp_repo)
     text = (paths.generated / "cms.env").read_text()
     assert "example.org" not in text and "NEOPS_FRONTEND_CALLBACK_URLS" not in text
     assert not (paths.generated / "web-alt.env").exists()
+
+
+def test_core_may_return_an_oidc_login_to_the_legacy_web_client_while_it_runs(tmp_repo):
+    legacy = "NEOPS_LEGACY_WEB_URL=https://neops.example.com/legacy\n"
+    oidc = "".join(
+        f"NEOPS_OIDC_{key}={value}\n"
+        for key, value in {
+            "PROVIDER_ID": "sso",
+            "NAME": "SSO",
+            "CLIENT_ID": "neops",
+            "CLIENT_SECRET": "s3cret-from-the-idp",
+            "DISCOVERY_URL": "https://sso.example.com/.well-known/openid-configuration",
+        }.items()
+    )
+    with_oidc = ALT_HOSTS.replace("compose.web-alt.yaml:", "compose.web-alt.yaml:compose.oidc.yaml:") + oidc
+    alternatives = "https://neops.example.org/auth/callback,https://neops.example.net/auth/callback"
+
+    def callbacks(text: str) -> str:
+        _, paths = run(tmp_repo, text)
+        return envfile(paths.generated / "cms.env")["NEOPS_FRONTEND_CALLBACK_URLS"]
+
+    running = legacy + "COMPOSE_PROFILES=cms-tasks\n"
+    assert callbacks(with_oidc + running) == (
+        f"{alternatives},https://neops.example.com/legacy/auth/callback"
+    )
+    assert callbacks(with_oidc + legacy) == alternatives
+    assert callbacks(ALT_HOSTS + running) == alternatives

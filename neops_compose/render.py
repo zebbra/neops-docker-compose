@@ -130,7 +130,8 @@ def cms_env(env: Env, scenario: Scenario) -> str:
     hosts = [cms.host]
     if web.host != cms.host:
         hosts.append(web.host)
-    alt_origins = [site["NEOPS_WEB_URL"] for site in alt_sites(public_urls(env, scenario))]
+    urls = public_urls(env, scenario)
+    alt_origins = [site["NEOPS_WEB_URL"] for site in alt_sites(urls)]
     hosts += [origin.host for origin in alt_origins]
     hosts += ["cms", "localhost", "127.0.0.1"]
     lines = [
@@ -147,9 +148,13 @@ def cms_env(env: Env, scenario: Scenario) -> str:
         # plain http (evaluation scenarios only; every TLS overlay leaves these unset).
         lines.append("SESSION_COOKIE_SECURE=False")
         lines.append("CSRF_COOKIE_SECURE=False")
-    if alt_origins:
-        # Where core may send a browser back to after an OIDC login, besides NEOPS_WEB_URL.
-        callbacks = ",".join(f"{origin}/auth/callback" for origin in alt_origins)
+    # Where core may send a browser back to after an OIDC login, besides NEOPS_WEB_URL. The path of
+    # the legacy web client tells it apart from the web client on the same hostname.
+    frontends = [*alt_origins]
+    if scenario.oidc and LEGACY_WEB_URL in urls:
+        frontends.append(urls[LEGACY_WEB_URL])
+    if frontends:
+        callbacks = ",".join(f"{frontend}/auth/callback" for frontend in frontends)
         lines.append(f"NEOPS_FRONTEND_CALLBACK_URLS={callbacks}")
     lines += [f"{key}={env.get(key)}" for key in OPTIONAL_CORE_KEYS if env.is_set(key)]
     return "\n".join(lines) + "\n"

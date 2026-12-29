@@ -312,6 +312,11 @@ In shared-hostname mode `NEOPS_CMS_URL` is the web client's origin, so the callb
 one hostname too: `examples/oidc-external-shared-host.env` is the same scenario with paths
 instead of subdomains.
 
+The legacy web client, when the `cms-tasks` profile runs it, logs in through the same redirect URI
+and signs out to `<NEOPS_LEGACY_WEB_URL>/login`, which the provider must know too. When its URL is
+a path of the web client's origin, this needs a neops-core and a legacy web client that tell the
+two apart by path; earlier releases end in the web client instead.
+
 Core reads roles from the ID token or the userinfo response, never the access token: out of
 `resource_access.<client_id>.roles` (Keycloak's shape), or, when the token has no
 `resource_access` at all, out of a top-level `roles` array (Entra app roles and most other
