@@ -336,6 +336,19 @@ clients and executions (`null value in column "elastic_version"`). Restore the b
 the upgrade, as [Going back to an earlier release](#going-back-to-an-earlier-release) describes, or
 migrate the database back with the newer core first, as neops-core's release notes describe.
 
+Each release of this repository pins a set of versions. To run another version of one component
+before a release here pins it, set its tag in `.env` (the list is at the end of `.env.example`) and
+run `./neops up`:
+
+```bash
+NEOPS_CORE_TAG=2.8.8
+NEOPS_WEB_TAG=6.1.1
+```
+
+Such a combination is untested. The tag also stays in force through every later `git pull`, so
+remove the line once a release pins that version or a newer one. The engine and its workers have to
+match: change `NEOPS_ENGINE_TAG` and `NEOPS_WORKER_TAG` only as their release notes say.
+
 Once the stack is healthy, `up` asks neops-core whether the search index still matches it and
 Elasticsearch, and rebuilds it if not. It runs in `cms` rather than in `cms-init` on purpose: `cms`
 waits for `cms-init`, so a rebuild there would take the whole CMS down, not only search. Its

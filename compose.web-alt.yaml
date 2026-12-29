@@ -26,7 +26,7 @@ services:
   web-alt:
     # Repeats the pin of compose.yaml, since YAML anchors end with the file;
     # tests/unit/test_compose_files.py keeps the two equal.
-    image: ${NEOPS_WEB_IMAGE:-quay.io/zebbra/neops-web-client:${NEOPS_WEB_TAG:-6.1.0}}
+    image: ${NEOPS_WEB_IMAGE:-quay.io/zebbra/neops-web-client:${NEOPS_WEB_TAG:-6.1.1}}
     env_file:
       # The checksum of nginx.conf, so that a changed hostname recreates the container.
       - path: ./generated/web-alt.env
