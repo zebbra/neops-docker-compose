@@ -365,6 +365,7 @@ services:
     profiles: ["cms-tasks"]
     environment:
       FRONTEND_NEOPS_URL: ${NEOPS_CMS_URL}/graphql
+      FRONTEND_DISABLE_MAP: ${NEOPS_LEGACY_WEB_DISABLE_MAP:-false}
     env_file:
       # FRONTEND_BASE_PATH, the path of NEOPS_LEGACY_WEB_URL, derived by ./neops render. Optional
       # so that an existing deployment's `up` can load this config before render has produced

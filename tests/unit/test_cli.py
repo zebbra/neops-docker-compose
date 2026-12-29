@@ -93,7 +93,7 @@ def test_module_runs():
     out = subprocess.run(
         [sys.executable, "-m", "neops_compose.cli", "version"], capture_output=True, text=True
     )
-    assert out.returncode == 0 and out.stdout.strip() == "2.0.1"
+    assert out.returncode == 0 and out.stdout.strip() == "2.1.0"
 
 
 def test_render_diff_names_nested_files_by_their_repo_relative_path(tmp_repo, capsys):
@@ -132,7 +132,7 @@ def deployment(tmp_path, monkeypatch):
 
 
 def test_config_set_lists_the_override_and_reminds_of_up(deployment, capsys):
-    assert cli.main(["config", "set", "CHECK_CLEANUP_ENABLED=True"]) == 0
+    assert cli.main(["config", "set", "NEOPS_SPARE_FLAG=True"]) == 0
     out = capsys.readouterr().out
     assert "added compose.override.yaml to COMPOSE_FILE in .env" in out
     assert "./neops up" in out
@@ -141,15 +141,15 @@ def test_config_set_lists_the_override_and_reminds_of_up(deployment, capsys):
     compose_file = Env(deployment / ".env").get("COMPOSE_FILE")
     assert compose_file == "compose.yaml:compose.traefik.yaml:compose.override.yaml"
     assert cli.main(["config", "list"]) == 0
-    assert "CHECK_CLEANUP_ENABLED=True" in capsys.readouterr().out
+    assert "NEOPS_SPARE_FLAG=True" in capsys.readouterr().out
 
 
 def test_config_unset_reports_what_it_removed(deployment, capsys):
-    cli.main(["config", "set", "CHECK_CLEANUP_ENABLED=True"])
+    cli.main(["config", "set", "NEOPS_SPARE_FLAG=True"])
     capsys.readouterr()
-    assert cli.main(["config", "unset", "CHECK_CLEANUP_ENABLED", "NOT_THERE"]) == 0
+    assert cli.main(["config", "unset", "NEOPS_SPARE_FLAG", "NOT_THERE"]) == 0
     out = capsys.readouterr().out
-    assert "removed CHECK_CLEANUP_ENABLED" in out
+    assert "removed NEOPS_SPARE_FLAG" in out
     assert "NOT_THERE was not set" in out
 
 
@@ -165,5 +165,5 @@ def test_a_refused_config_set_touches_neither_file(deployment, capsys, argv):
 def test_an_unparseable_override_leaves_compose_file_alone(deployment):
     (deployment / "compose.override.yaml").write_text("services: [\n")
     before = (deployment / ".env").read_text()
-    assert cli.main(["config", "set", "CHECK_CLEANUP_ENABLED=True"]) == 1
+    assert cli.main(["config", "set", "NEOPS_SPARE_FLAG=True"]) == 1
     assert (deployment / ".env").read_text() == before

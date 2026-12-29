@@ -613,6 +613,53 @@ bytes. If you pin an older engine, write plain integers.
 | `ROLLBACK_DATA_SWEEP_INTERVAL_MS` | ms | `3600000` (1 h) | how often that purge runs |
 | `BLACKBOARD_PENDING_JOB_TIMEOUT` | ms | `3600000` (1 h): five times the stuck timeout, so it grows with it (see [Site links and outages](35-network-zones.md#site-links-and-outages)) | how long a job no worker has polled waits before the engine fails it; with network zones, see [Choosing the pending timeout](35-network-zones.md#choosing-the-pending-timeout) |
 
+## Cleanup and retention
+
+The CMS keeps every superseded fact and check value, every execution and its results until a cleanup
+is switched on. Each one is off by default and set in `.env`; run `./neops up` after a change.
+
+| Switch | What it does | Tuning, with core's default |
+|---|---|---|
+| `FACT_CLEANUP_ENABLED` | deletes superseded fact values beyond the newest *n* per entity and key; the current value always stays | `FACT_CLEANUP_INTERVAL_MINUTES` (1440), `FACT_RETENTION_MAX_ENTRIES` (20 per type) |
+| `CHECK_CLEANUP_ENABLED` | the same for checks | `CHECK_CLEANUP_INTERVAL_MINUTES` (1440), `CHECK_RETENTION_MAX_ENTRIES` (20 per type) |
+| `NEOPS_LOG_RETENTION_ENABLED` | deletes executions older than `NEOPS_LOG_RETENTION` (30d) **with their results**, not only their logs | `NEOPS_LOG_RETENTION_INTERVAL_MINUTES` (1440), `NEOPS_LOG_RETENTION_BATCH_SIZE` (200) |
+| `NEOPS_EXECUTION_CLEANUP_ENABLED` | closes executions that still show as running or pending although Celery no longer has them; deletes nothing | `NEOPS_EXECUTION_CLEANUP_INTERVAL_MINUTES` (10), `NEOPS_EXECUTION_CLEANUP_AUTO_FIX` (True; False only reports), `NEOPS_EXECUTION_CLEANUP_INCLUDE_REDELIVERED` (True), `NEOPS_EXECUTION_CLEANUP_VERBOSE` (False) |
+| `NEOPS_FACT_PURGE_ENABLED` | hides a fact no task has confirmed for 365 days; deletes nothing, and the 365 days are fixed in core | none |
+
+`cms-beat` schedules the first four and `cms-worker` runs them, so they need
+`COMPOSE_PROFILES=cms-tasks`; `./neops check` warns when one is on without it.
+
+The limits are written per type, without spaces:
+
+```
+FACT_CLEANUP_ENABLED=True
+FACT_RETENTION_MAX_ENTRIES=device=50,interface=10,device_group=20,client=20,common=20
+```
+
+Name all five types for facts: core keeps 100 of a type `FACT_RETENTION_MAX_ENTRIES` leaves out.
+`CHECK_RETENTION_MAX_ENTRIES` changes only the types it names.
+
+`NEOPS_FACT_PURGE_ENABLED` starts counting for a fact when a task next writes or confirms it. Facts
+stored before you switched it on, and not confirmed since, stay visible.
+
+Preview a cleanup before switching it on, and back up first: what it deletes comes back only from a
+backup. Core's previews of facts and executions report 0 while their cleanup is off, hence the `-e`:
+
+```
+./neops compose -- exec -T -e FACT_CLEANUP_ENABLED=True cms python manage.py cleanup_facts --dry-run
+./neops compose -- exec -T cms python manage.py cleanup_checks --dry-run
+./neops compose -- exec -T -e NEOPS_LOG_RETENTION_ENABLED=True cms python manage.py cleanup_execution_logs --dry-run
+```
+
+To preview limits other than the current ones, pass them the same way, for example
+`-e FACT_RETENTION_MAX_ENTRIES=device=50,interface=10,device_group=20,client=20,common=20`.
+
+If you set one of these with `./neops config set` earlier, that value still applies and wins over
+`.env`. `./neops check` names such keys once `.env` sets them too; `./neops config unset KEY` removes
+the old one.
+
+Deleting rows makes room inside Postgres for new ones; it does not shrink the files on disk.
+
 ## Purge
 
 ```bash

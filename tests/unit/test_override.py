@@ -32,17 +32,17 @@ def test_the_core_services_are_those_reading_the_generated_cms_env():
 
 
 def test_set_writes_the_key_into_every_core_service(deployment):
-    override.set_settings(deployment, {"CHECK_CLEANUP_ENABLED": "True"})
+    override.set_settings(deployment, {"NEOPS_SPARE_FLAG": "True"})
     for service in CORE_SERVICES:
-        assert environment(deployment, service) == {"CHECK_CLEANUP_ENABLED": "True"}
+        assert environment(deployment, service) == {"NEOPS_SPARE_FLAG": "True"}
 
 
 def test_set_replaces_a_value_and_keeps_the_other_keys(deployment):
-    override.set_settings(deployment, {"CHECK_CLEANUP_ENABLED": "True", "CHECK_RETENTION_MAX_ENTRIES": "10"})
-    override.set_settings(deployment, {"CHECK_RETENTION_MAX_ENTRIES": "50"})
+    override.set_settings(deployment, {"NEOPS_SPARE_FLAG": "True", "NEOPS_SPARE_LIMIT": "10"})
+    override.set_settings(deployment, {"NEOPS_SPARE_LIMIT": "50"})
     assert environment(deployment, "cms-beat") == {
-        "CHECK_CLEANUP_ENABLED": "True",
-        "CHECK_RETENTION_MAX_ENTRIES": "50",
+        "NEOPS_SPARE_FLAG": "True",
+        "NEOPS_SPARE_LIMIT": "50",
     }
 
 
@@ -64,14 +64,14 @@ def test_operator_content_survives_a_set(deployment):
         "    environment:\n"
         "      - MY_FLAG=1\n"
     )
-    override.set_settings(deployment, {"CHECK_CLEANUP_ENABLED": "True"})
+    override.set_settings(deployment, {"NEOPS_SPARE_FLAG": "True"})
     text = (deployment / OVERRIDE_FILE).read_text()
     assert "# my own tweaks" in text
     assert "# keep" in text
     doc = yaml.safe_load(text)["services"]
     assert doc["web"]["environment"] == {"FRONTEND_DEVMODE": "true"}
     assert doc["cms"]["mem_limit"] == "4g"
-    assert doc["cms"]["environment"] == ["MY_FLAG=1", "CHECK_CLEANUP_ENABLED=True"]
+    assert doc["cms"]["environment"] == ["MY_FLAG=1", "NEOPS_SPARE_FLAG=True"]
 
 
 def test_set_replaces_a_key_in_a_list_shaped_environment(deployment):
@@ -82,17 +82,17 @@ def test_set_replaces_a_key_in_a_list_shaped_environment(deployment):
 
 
 def test_unset_removes_the_key_and_drops_emptied_service_blocks(deployment):
-    override.set_settings(deployment, {"CHECK_CLEANUP_ENABLED": "True", "FACT_CLEANUP_INTERVAL_MINUTES": "5"})
-    assert override.unset_settings(deployment, ["CHECK_CLEANUP_ENABLED"]) == ["CHECK_CLEANUP_ENABLED"]
-    assert environment(deployment, "cms") == {"FACT_CLEANUP_INTERVAL_MINUTES": "5"}
-    override.unset_settings(deployment, ["FACT_CLEANUP_INTERVAL_MINUTES"])
+    override.set_settings(deployment, {"NEOPS_SPARE_FLAG": "True", "NEOPS_SPARE_MINUTES": "5"})
+    assert override.unset_settings(deployment, ["NEOPS_SPARE_FLAG"]) == ["NEOPS_SPARE_FLAG"]
+    assert environment(deployment, "cms") == {"NEOPS_SPARE_MINUTES": "5"}
+    override.unset_settings(deployment, ["NEOPS_SPARE_MINUTES"])
     assert yaml.safe_load((deployment / OVERRIDE_FILE).read_text())["services"] == {}
 
 
 def test_unset_keeps_a_service_that_still_carries_operator_content(deployment):
     (deployment / OVERRIDE_FILE).write_text("services:\n  cms:\n    mem_limit: 4g\n")
-    override.set_settings(deployment, {"CHECK_CLEANUP_ENABLED": "True"})
-    override.unset_settings(deployment, ["CHECK_CLEANUP_ENABLED"])
+    override.set_settings(deployment, {"NEOPS_SPARE_FLAG": "True"})
+    override.unset_settings(deployment, ["NEOPS_SPARE_FLAG"])
     assert yaml.safe_load((deployment / OVERRIDE_FILE).read_text())["services"] == {
         "cms": {"mem_limit": "4g"}
     }
@@ -105,8 +105,8 @@ def test_unset_of_an_absent_key_reports_nothing_removed(deployment):
 
 def test_settings_lists_only_core_services(deployment):
     (deployment / OVERRIDE_FILE).write_text("services:\n  web:\n    environment:\n      X_WEB: '1'\n")
-    override.set_settings(deployment, {"CHECK_CLEANUP_ENABLED": "True"})
-    assert override.settings(deployment) == {s: {"CHECK_CLEANUP_ENABLED": "True"} for s in CORE_SERVICES}
+    override.set_settings(deployment, {"NEOPS_SPARE_FLAG": "True"})
+    assert override.settings(deployment) == {s: {"NEOPS_SPARE_FLAG": "True"} for s in CORE_SERVICES}
 
 
 def test_settings_of_a_missing_override_is_empty(deployment):
@@ -117,7 +117,7 @@ def test_settings_of_a_missing_override_is_empty(deployment):
 def test_an_unusable_override_is_refused_and_left_alone(deployment, text):
     (deployment / OVERRIDE_FILE).write_text(text)
     with pytest.raises(OverrideError, match=OVERRIDE_FILE):
-        override.set_settings(deployment, {"CHECK_CLEANUP_ENABLED": "True"})
+        override.set_settings(deployment, {"NEOPS_SPARE_FLAG": "True"})
     assert (deployment / OVERRIDE_FILE).read_text() == text
 
 
@@ -143,6 +143,7 @@ def test_assignments_keep_everything_after_the_first_equals_sign():
         "NEOPS_OIDC_CLIENT_SECRET",  # a .env secret
         "DJANGO_ALLOWED_HOSTS",  # generated/cms.env
         "SENTRY_DSN",  # generated/cms.env, from .env
+        "CHECK_CLEANUP_ENABLED",  # generated/cms.env, from .env
     ],
 )
 def test_keys_the_deployment_already_manages_are_refused(deployment, key):
@@ -152,13 +153,32 @@ def test_keys_the_deployment_already_manages_are_refused(deployment, key):
     assert not (deployment / OVERRIDE_FILE).exists()
 
 
-def test_the_cleanup_settings_are_not_managed(deployment):
-    managed = override.managed_keys(deployment)
-    assert not managed & {
-        "CHECK_CLEANUP_ENABLED",
-        "CHECK_CLEANUP_INTERVAL_MINUTES",
-        "CHECK_RETENTION_MAX_ENTRIES",
-    }
+def listed(deployment: Path, extra: str = "") -> tuple[Env, Scenario]:
+    (deployment / ".env").write_text(f"COMPOSE_FILE={COMPOSE_FILE}:{OVERRIDE_FILE}\n{extra}")
+    env = Env(deployment / ".env")
+    return env, Scenario.from_env(env)
+
+
+def test_a_core_setting_in_both_files_warns_that_the_override_wins(deployment):
+    """`config set CHECK_CLEANUP_ENABLED=True` worked before .env carried the key."""
+    (deployment / OVERRIDE_FILE).write_text(
+        "services:\n  cms:\n    environment:\n      CHECK_CLEANUP_ENABLED: 'True'\n      MINE: '1'\n"
+    )
+    env, scenario = listed(deployment, "CHECK_CLEANUP_ENABLED=False\nMINE=2\n")
+    (warning,) = override.shadow_warnings(env, scenario, deployment)
+    assert "config unset CHECK_CLEANUP_ENABLED" in warning and "MINE" not in warning
+
+
+def test_a_core_setting_only_in_the_override_does_not_warn(deployment):
+    (deployment / OVERRIDE_FILE).write_text(
+        "services:\n  cms:\n    environment:\n      CHECK_CLEANUP_ENABLED: 'True'\n"
+    )
+    assert override.shadow_warnings(*listed(deployment), deployment) == []
+
+
+def test_an_unreadable_override_is_left_to_compose_to_report(deployment):
+    (deployment / OVERRIDE_FILE).write_text("services: [\n")
+    assert override.shadow_warnings(*listed(deployment), deployment) == []
 
 
 @pytest.mark.parametrize("example", sorted((REPO / "examples").glob("*.env")), ids=lambda p: p.name)
@@ -205,7 +225,7 @@ def test_ensure_listed_refuses_without_a_dot_env(tmp_path):
 
 
 def test_set_creates_the_override_with_a_header_saying_whose_file_it_is(deployment):
-    override.set_settings(deployment, {"CHECK_CLEANUP_ENABLED": "True"})
+    override.set_settings(deployment, {"NEOPS_SPARE_FLAG": "True"})
     text = (deployment / OVERRIDE_FILE).read_text()
     assert text.startswith("# ")
     header = text.split("services:", 1)[0]
@@ -214,7 +234,7 @@ def test_set_creates_the_override_with_a_header_saying_whose_file_it_is(deployme
 
 def test_the_header_is_not_added_to_an_operator_file(deployment):
     (deployment / OVERRIDE_FILE).write_text("services:\n  web:\n    mem_limit: 1g\n")
-    override.set_settings(deployment, {"CHECK_CLEANUP_ENABLED": "True"})
+    override.set_settings(deployment, {"NEOPS_SPARE_FLAG": "True"})
     assert (deployment / OVERRIDE_FILE).read_text().startswith("services:\n")
 
 
@@ -250,7 +270,7 @@ def test_a_save_keeps_the_mode_and_writes_through_a_symlink(deployment):
     target.write_text("services: {}\n")
     target.chmod(0o600)
     (deployment / OVERRIDE_FILE).symlink_to(target)
-    override.set_settings(deployment, {"CHECK_CLEANUP_ENABLED": "True"})
+    override.set_settings(deployment, {"NEOPS_SPARE_FLAG": "True"})
     assert (deployment / OVERRIDE_FILE).is_symlink()
     assert target.stat().st_mode & 0o777 == 0o600
-    assert "CHECK_CLEANUP_ENABLED" in target.read_text()
+    assert "NEOPS_SPARE_FLAG" in target.read_text()

@@ -740,6 +740,12 @@ def test_dashboard_edit_accepts_the_spellings_of_the_web_client(tmp_repo, value)
     assert problems(env, sc, tmp_repo) == []
 
 
+@pytest.mark.parametrize(("value", "ok"), [("true", True), ("false", True), ("True", False), ("1", False)])
+def test_disable_map_accepts_only_what_the_legacy_web_client_compares_with(tmp_repo, value, ok):
+    env, sc = make(tmp_repo, GOOD + f"NEOPS_LEGACY_WEB_DISABLE_MAP={value}\n")
+    assert (problems(env, sc, tmp_repo) == []) is ok
+
+
 def alt_hosts(alts: str) -> str:
     """The shared-host .env with the monitor under a path, plus alternative hostnames."""
     return (
