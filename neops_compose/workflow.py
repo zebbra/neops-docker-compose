@@ -7,7 +7,7 @@ from pathlib import Path
 
 from packaging.version import InvalidVersion, Version
 
-from neops_compose import migrate, passwords, preflight, search_index, secrets, token
+from neops_compose import migrate, override, passwords, preflight, search_index, secrets, token
 from neops_compose.compose import Compose
 from neops_compose.context import Ctx
 from neops_compose.doctor import all_ok as doctor_ok
@@ -69,7 +69,9 @@ def check(ctx: Ctx, check_images: bool = True) -> None:
     ctx.log(preflight.format_report(checks))
     if ctx.env.flag(DISABLE_SECURITY_CHECKS):
         ctx.log(f"WARNING: {DISABLE_SECURITY_CHECKS} is on: .env secrets are not checked for strength")
-    for warning in warnings(ctx.env, ctx.scenario, ctx.repo):
+    found = warnings(ctx.env, ctx.scenario, ctx.repo)
+    found += override.shadow_warnings(ctx.env, ctx.scenario, ctx.repo)
+    for warning in found:
         ctx.log(f"WARNING: {warning}")
     if not preflight.all_ok(checks):
         raise Blocked("preflight failed; fix the FAIL lines above")

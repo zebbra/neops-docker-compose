@@ -5,6 +5,7 @@ import re
 from dataclasses import dataclass
 from pathlib import Path
 
+from neops_compose import core_settings
 from neops_compose.env import Env
 from neops_compose.paths import Paths
 from neops_compose.ports import (
@@ -159,7 +160,8 @@ def problems(env: Env, scenario: Scenario, repo: Path) -> list[str]:
     out += _replica_problems(env, scenario)
     out += _fields_limit_problems(env)
     out += _sync_without_schema_problems(env)
-    out += _dashboard_edit_problems(env)
+    out += _web_client_flag_problems(env)
+    out += core_settings.problems(env)
     if all(key in urls for key in BASE_URLS):
         try:
             ports = _ports(env)
@@ -245,6 +247,7 @@ def warnings(env: Env, scenario: Scenario, repo: Path) -> list[str]:
         )
     out += _legacy_web_warnings(env, scenario)
     out += _replica_warnings(env)
+    out += core_settings.cleanup_warnings(env, scenario.cms_tasks)
     return out
 
 
@@ -293,28 +296,29 @@ def _fields_limit_problems(env: Env) -> list[str]:
 
 
 SYNC_WITHOUT_SCHEMA = "NEOPS_ELASTIC_SYNC_WITHOUT_SCHEMA"
-# django-environ's env.bool reads every unknown spelling as False, so a typo would silently
-# stop indexing every key without a schema.
-_BOOL_SPELLINGS = {"true", "on", "ok", "y", "yes", "1", "false", "off", "no", "n", "0"}
 
 
 def _sync_without_schema_problems(env: Env) -> list[str]:
     raw = env.get(SYNC_WITHOUT_SCHEMA, "True").strip().lower()
-    if not raw or raw in _BOOL_SPELLINGS:
+    if not raw or raw in core_settings.BOOL_SPELLINGS:
         return []
     return [f"{SYNC_WITHOUT_SCHEMA} must be True or False (default True)"]
 
 
 DASHBOARD_EDIT = "NEOPS_WEB_DASHBOARD_EDIT"
-# The web client gets the raw value and reads every other spelling as off.
-_WEB_CLIENT_BOOLS = {"true", "True", "TRUE", "1", "false", "False", "FALSE", "0"}
+# The web clients get the raw value and read every spelling not listed here as off.
+_WEB_CLIENT_FLAGS = {
+    DASHBOARD_EDIT: {"true", "True", "TRUE", "1", "false", "False", "FALSE", "0"},
+    "NEOPS_LEGACY_WEB_DISABLE_MAP": {"true", "false"},
+}
 
 
-def _dashboard_edit_problems(env: Env) -> list[str]:
-    raw = env.get(DASHBOARD_EDIT)
-    if not raw or raw in _WEB_CLIENT_BOOLS:
-        return []
-    return [f"{DASHBOARD_EDIT} must be true or false (default false)"]
+def _web_client_flag_problems(env: Env) -> list[str]:
+    return [
+        f"{key} must be true or false (default false)"
+        for key, spellings in _WEB_CLIENT_FLAGS.items()
+        if env.is_set(key) and env.get(key) not in spellings
+    ]
 
 
 def _legacy_web_warnings(env: Env, scenario: Scenario) -> list[str]:

@@ -7,11 +7,11 @@ x-versions:
   # A core without `elastic_index --rebuild-if-stale` costs a full search index rebuild on every
   # core upgrade (neops_compose/search_index.py); the flag came with
   # https://github.com/zebbra/neops-core/pull/2412.
-  core: &core-image ${NEOPS_CORE_IMAGE:-quay.io/zebbra/neops-core:${NEOPS_CORE_TAG:-2.8.7}}
+  core: &core-image ${NEOPS_CORE_IMAGE:-quay.io/zebbra/neops-core:${NEOPS_CORE_TAG:-2.8.8}}
   engine: &engine-image ${NEOPS_ENGINE_IMAGE:-quay.io/zebbra/neops-workflow-engine:${NEOPS_ENGINE_TAG:-0.47.0}}
   monitor: &monitor-image ${NEOPS_MONITOR_IMAGE:-quay.io/zebbra/neops-monitor-app:${NEOPS_MONITOR_TAG:-0.47.0}}
   worker: &worker-image ${NEOPS_WORKER_IMAGE:-quay.io/zebbra/neops-worker-sdk:${NEOPS_WORKER_TAG:-0.7.0}}
-  web: &web-image ${NEOPS_WEB_IMAGE:-quay.io/zebbra/neops-web-client:${NEOPS_WEB_TAG:-6.1.0}}
+  web: &web-image ${NEOPS_WEB_IMAGE:-quay.io/zebbra/neops-web-client:${NEOPS_WEB_TAG:-6.1.1}}
   legacy-web: &legacy-web-image ${NEOPS_LEGACY_WEB_IMAGE:-quay.io/zebbra/neops-legacy-frontend:${NEOPS_LEGACY_WEB_TAG:-3.1.2}}
 
 x-logging: &logging
@@ -365,6 +365,7 @@ services:
     profiles: ["cms-tasks"]
     environment:
       FRONTEND_NEOPS_URL: ${NEOPS_CMS_URL}/graphql
+      FRONTEND_DISABLE_MAP: ${NEOPS_LEGACY_WEB_DISABLE_MAP:-false}
     env_file:
       # FRONTEND_BASE_PATH, the path of NEOPS_LEGACY_WEB_URL, derived by ./neops render. Optional
       # so that an existing deployment's `up` can load this config before render has produced

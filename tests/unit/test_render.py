@@ -5,6 +5,7 @@ import stat
 import pytest
 import yaml
 
+from neops_compose.core_settings import CORE_SETTINGS
 from neops_compose.env import Env
 from neops_compose.paths import Paths
 from neops_compose.render import MissingSecret, RenderError, render
@@ -109,6 +110,17 @@ def test_cms_env_carries_the_ratelimit_key_from_dotenv(tmp_repo):
 def test_cms_env_omits_the_ratelimit_key_when_unset(tmp_repo):
     _, paths = run(tmp_repo, EXPOSE_SHARED)
     assert "RATELIMIT_IP_META_KEY" not in envfile(paths.generated / "cms.env")
+
+
+def test_cms_env_carries_exactly_the_core_settings_dotenv_sets(tmp_repo):
+    """An empty value would reach core as an invalid integer or an explicit False."""
+    text = EXPOSE_SHARED + "CHECK_CLEANUP_ENABLED=True\nFACT_RETENTION_MAX_ENTRIES=device=50,common=10\n"
+    _, paths = run(tmp_repo, text + "NEOPS_JWT_REFRESH_LIFETIME_DAYS=\n")
+    cms = envfile(paths.generated / "cms.env")
+    assert {key: cms[key] for key in CORE_SETTINGS if key in cms} == {
+        "CHECK_CLEANUP_ENABLED": "True",
+        "FACT_RETENTION_MAX_ENTRIES": "device=50,common=10",
+    }
 
 
 def test_external_oidc_providers(tmp_repo):

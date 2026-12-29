@@ -4,6 +4,7 @@ import hashlib
 import json
 from pathlib import Path
 
+from neops_compose.core_settings import CORE_SETTINGS
 from neops_compose.env import Env
 from neops_compose.paths import Paths
 from neops_compose.ports import DEFAULT_MONITOR_PORT, MONITOR_CONTAINER_PORT, proxy_port_mapping
@@ -27,7 +28,13 @@ KEYCLOAK_PROVIDER_ID = "keycloak"
 # an empty EMAIL_URL is an invalid email schema, not "use consolemail://".
 # RATELIMIT_IP_META_KEY only means something behind a proxy that overwrites the header,
 # so it stays the operator's call in .env; compose.traefik.yaml sets it for its own proxy.
-OPTIONAL_CORE_KEYS = ("SENTRY_DSN", "SENTRY_ENVIRONMENT", "EMAIL_URL", "RATELIMIT_IP_META_KEY")
+OPTIONAL_CORE_KEYS = (
+    "SENTRY_DSN",
+    "SENTRY_ENVIRONMENT",
+    "EMAIL_URL",
+    "RATELIMIT_IP_META_KEY",
+    *CORE_SETTINGS,
+)
 # Every key cms_env() can write; ./neops config refuses them, since an override would shadow them.
 CMS_ENV_KEYS = (
     "DJANGO_ALLOWED_HOSTS",

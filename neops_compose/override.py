@@ -18,7 +18,7 @@ from ruamel.yaml.comments import CommentedMap
 from ruamel.yaml.error import YAMLError
 
 from neops_compose.env import Env
-from neops_compose.render import CMS_ENV_KEYS
+from neops_compose.render import CMS_ENV_KEYS, OPTIONAL_CORE_KEYS
 from neops_compose.rules import ALL_SECRET_KEYS
 from neops_compose.scenario import BASE_FILE, OVERLAYS, OVERRIDE_FILE, Scenario
 
@@ -116,6 +116,23 @@ def settings(repo: Path) -> dict[str, dict[str, str | None]]:
         if env:
             out[service] = {k: None if v is None else v.replace("$$", "$") for k, v in env.items()}
     return out
+
+
+def shadow_warnings(env: Env, scenario: Scenario, repo: Path) -> list[str]:
+    """Core settings in both files. The override wins, so an edit in .env would do nothing."""
+    if OVERRIDE_FILE not in scenario.files:
+        return []
+    try:
+        overridden = {key for values in settings(repo).values() for key in values}
+    except OverrideError:
+        return []  # compose refuses the same file, with a better position in it
+    both = [key for key in OPTIONAL_CORE_KEYS if key in overridden and env.is_set(key)]
+    if not both:
+        return []
+    return [
+        f"{OVERRIDE_FILE} sets {', '.join(both)} too and wins over .env: "
+        f"run ./neops config unset {' '.join(both)}"
+    ]
 
 
 def require_dot_env(env: Env) -> None:
