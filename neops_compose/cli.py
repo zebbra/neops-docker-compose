@@ -13,7 +13,7 @@ from neops_compose.ownership import OwnershipError
 from neops_compose.render import MissingSecret, RenderError, render
 from neops_compose.rules import BadPorts
 from neops_compose.scenario import OVERRIDE_FILE
-from neops_compose.urls import BadUrl
+from neops_compose.urls import BadUrl, directory, format_directory
 
 REPO = Path(__file__).resolve().parent.parent
 APPLY_HINT = "takes effect with the next ./neops up"
@@ -101,6 +101,7 @@ def build_parser() -> argparse.ArgumentParser:
     sp.add_argument("--password", help="for admin-password (prompted when omitted)")
     sp = add("purge", "stop everything and delete the data directory")
     sp.add_argument("--confirm", default="", metavar="DATA_DIR")
+    add("urls", "the URLs of this deployment, from .env")
     add("version", "print the CLI version")
     return p
 
@@ -162,6 +163,8 @@ def dispatch(args: argparse.Namespace, ctx: Ctx) -> int:
             return 0 if workflow.doctor(ctx, args.connect, args.insecure, args.probe_ratelimit) else 1
         case "status":
             print(workflow.status(ctx))
+        case "urls":
+            print(format_directory(directory(ctx.env, ctx.scenario)))
         case "backup":
             _backup(args, ctx)
         case "rotate":

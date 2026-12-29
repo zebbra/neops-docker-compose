@@ -39,6 +39,16 @@ CORE_PREFIXES: tuple[str, ...] = (
     "/webhook",
 )
 
+# What the web client itself needs of core, login included: all an alternative hostname
+# (compose.web-alt.yaml) serves. The admin, GraphiQL and the webhooks stay on NEOPS_WEB_URL.
+CORE_WEB_CLIENT_PREFIXES: tuple[str, ...] = (
+    "/graphql",
+    "/accounts",
+    "/auth/oidc-login",
+    "/auth/oidc-complete",
+    "/auth/oidc-logout",
+)
+
 ENGINE_PUBLIC_WORKER_ROUTES: tuple[str, ...] = (
     "blackboard/job(/.*)?",
     "workers/register",

@@ -98,6 +98,14 @@ def test_every_core_service_loads_the_same_plugins_extendable_from_env(files):
     assert plugins["cms"].endswith(" ${NEOPS_CMS_WORKER_PLUGINS:-}")
 
 
+def test_local_login_next_to_sso_is_opt_in_for_every_core_service():
+    services = load(REPO / "compose.oidc.yaml")["services"]
+    values = {name: svc["environment"].get("NEOPS_LOCAL_LOGIN_ENABLED") for name, svc in services.items()}
+    assert values == dict.fromkeys(
+        ("cms-init", "cms", "cms-worker", "cms-beat"), "${NEOPS_LOCAL_LOGIN_ENABLED:-False}"
+    )
+
+
 def test_no_interpolation_of_generated_only_keys():
     generated_only = {
         "DJANGO_ALLOWED_HOSTS",
@@ -512,3 +520,15 @@ def test_the_web_client_is_told_the_browser_facing_engine_url(tmp_path, overlays
     web client accepts an absolute http(s) URL with or without a path."""
     environment = merged(tmp_path, overlays, example)["services"]["web"]["environment"]
     assert environment["FRONTEND_WORKFLOW_ENGINE_URL"] == engine_url
+
+
+def test_the_alternative_web_client_is_the_image_compose_yaml_pins():
+    """YAML anchors end with the file, so compose.web-alt.yaml spells the reference out."""
+    base, alt = (load(REPO / f)["services"] for f in ("compose.yaml", "compose.web-alt.yaml"))
+    assert alt["web-alt"]["image"] == base["web"]["image"]
+
+
+def test_core_derives_its_login_url_from_the_request_with_alternative_hostnames():
+    services = load(REPO / "compose.web-alt.yaml")["services"]
+    for name in ("cms-init", "cms", "cms-worker", "cms-beat"):
+        assert services[name]["environment"] == {"NEOPS_PUBLIC_URL": ""}, name

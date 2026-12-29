@@ -54,6 +54,7 @@ the CA on this host, or add `--insecure` to `install`, `up` and `doctor`; see
 | `examples/traefik-acme.env` | bundled Traefik, Let's Encrypt |
 | `examples/traefik-shared-host-paths.env` | everything on one hostname and one port: the engine under `/engine`, the monitor under `/workflows` |
 | `examples/traefik-shared-host-upstream-tls.env` | one hostname and one plain-HTTP port behind your own TLS-terminating proxy |
+| `examples/traefik-alt-hostnames.env` | everything on one hostname, plus a web client on each further hostname, e.g. a public one behind a tunnel |
 | `examples/traefik-shared-host-tls-files.env` | one hostname, the monitor on its own port instead of a path |
 | `examples/oidc-external.env` | login through your identity provider |
 | `examples/oidc-external-shared-host.env` | the same on one hostname with paths instead of subdomains |
@@ -71,6 +72,7 @@ Overlays combine: edit `COMPOSE_FILE` in `.env`; `./neops check` tells you if a 
 | `./neops up [--insecure]` | after `git pull` or an `.env` edit: migrate, render, pull, start, doctor |
 | `./neops doctor [--insecure]` | health through the public URLs |
 | `./neops status` | pinned vs running images, migrations |
+| `./neops urls` | where the web clients, the admin, Grafana and the rest are |
 | `./neops backup --keep 14` | logical dumps + `.env` + secrets + certs into the backup directory (default: `./backups`) |
 | `./neops config set KEY=VALUE` | a CMS setting of your own, kept in `compose.override.yaml` (`unset`, `list`); applied by the next `up` |
 | `./neops rotate <what>` | `db-password --which cms\|engine\|keycloak`, `admin-password`, `secret-key`, `jwt`, `tls`, `token`, `keycloak-client` |

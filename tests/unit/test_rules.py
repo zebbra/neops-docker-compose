@@ -726,3 +726,82 @@ def test_sync_without_schema_must_be_a_boolean(tmp_repo, value):
 def test_sync_without_schema_accepts_booleans(tmp_repo, value):
     env, sc = make(tmp_repo, GOOD + f"NEOPS_ELASTIC_SYNC_WITHOUT_SCHEMA={value}\n")
     assert problems(env, sc, tmp_repo) == []
+
+
+def alt_hosts(alts: str) -> str:
+    """The shared-host .env with the monitor under a path, plus alternative hostnames."""
+    return (
+        UPSTREAM_TLS.replace(
+            "shared-host.yaml", "shared-host.yaml:compose.web-alt.yaml:compose.tls-files.yaml"
+        )
+        .replace("NEOPS_HTTP_PORT=8080\n", "NEOPS_TLS_SELF_SIGNED=true\n")
+        .replace("NEOPS_TRUSTED_PROXY_IPS=100.111.0.0/16\n", alts and f"NEOPS_WEB_ALT_URLS={alts}\n")
+    )
+
+
+ORG, NET = "https://neops.example.org", "https://neops.example.net"
+
+
+@pytest.mark.parametrize("alts", [ORG, f"{ORG},{NET}", f" {ORG}/ , {NET},"])
+def test_any_number_of_alternative_hostnames_is_accepted(tmp_repo, alts):
+    env, sc = make(tmp_repo, alt_hosts(alts))
+    assert problems(env, sc, tmp_repo) == []
+    assert warnings(env, sc, tmp_repo) == []
+
+
+@pytest.mark.parametrize(
+    "alts, message",
+    [
+        ("", "NEOPS_WEB_ALT_URLS is required"),
+        (f"{ORG},neops.example.net", "NEOPS_WEB_ALT_URLS #2: "),
+        (f"{ORG},{NET}/neops", "NEOPS_WEB_ALT_URLS #2 must not have a path"),
+        ("https://neops.example.com", "NEOPS_WEB_ALT_URLS #1 must use another hostname than NEOPS_WEB_URL"),
+        (f"{ORG},{ORG}", "NEOPS_WEB_ALT_URLS #2 must use another hostname than NEOPS_WEB_ALT_URLS #1"),
+        ("http://neops.example.org", "NEOPS_WEB_ALT_URLS #1 must use https://"),
+        (f"{ORG}:8444", "NEOPS_WEB_ALT_URLS #1 must use port NEOPS_HTTPS_PORT"),
+    ],
+)
+def test_alternative_hostnames_that_cannot_work_are_refused(tmp_repo, alts, message):
+    env, sc = make(tmp_repo, alt_hosts(alts))
+    assert any(message in p for p in problems(env, sc, tmp_repo)), problems(env, sc, tmp_repo)
+
+
+def test_alternative_hostnames_need_paths_they_can_repeat(tmp_repo):
+    text = alt_hosts(ORG).replace("https://neops.example.com/engine", "https://engine.neops.example.com")
+    env, sc = make(tmp_repo, text)
+    assert any("NEOPS_ENGINE_URL must be a path of NEOPS_WEB_URL" in p for p in problems(env, sc, tmp_repo))
+
+
+def test_grafana_does_not_live_on_an_alternative_hostname(tmp_repo):
+    text = alt_hosts(ORG).replace("compose.tls-files.yaml", "compose.tls-files.yaml:compose.grafana.yaml")
+    text += f"NEOPS_GRAFANA_ADMIN_PASSWORD=a1b2c3d4e5f6a1b2c3d4e5f9\nNEOPS_GRAFANA_URL={ORG}/grafana\n"
+    env, sc = make(tmp_repo, text)
+    assert problems(env, sc, tmp_repo) == [
+        "NEOPS_WEB_ALT_URLS #1 must use another hostname than NEOPS_GRAFANA_URL"
+    ]
+
+
+def test_the_alternative_hostname_overlay_names_what_it_needs(tmp_repo):
+    text = alt_hosts(ORG)
+    env, sc = make(tmp_repo, text.replace("compose.traefik-shared-host.yaml:", ""))
+    assert any("compose.web-alt.yaml requires" in p for p in problems(env, sc, tmp_repo))
+    env, sc = make(
+        tmp_repo, text.replace("compose.web-alt.yaml", "compose.web-alt.yaml:compose.keycloak.yaml")
+    )
+    assert any("compose.web-alt.yaml does not work with" in p for p in problems(env, sc, tmp_repo))
+
+
+def test_alternative_hostnames_without_their_overlay_warn(tmp_repo):
+    env, sc = make(tmp_repo, alt_hosts(ORG).replace("compose.web-alt.yaml:", ""))
+    assert problems(env, sc, tmp_repo) == []
+    assert any("NEOPS_WEB_ALT_URLS is set" in w for w in warnings(env, sc, tmp_repo))
+
+
+@pytest.mark.parametrize(
+    "backend, warned", [("db", True), ("loki", True), ("victorialogs", False), ("", False)]
+)
+def test_a_log_backend_the_logs_overlay_overrides_warns(tmp_repo, backend, warned):
+    text = GOOD.replace("compose.yaml", "compose.yaml:compose.grafana.yaml:compose.logs.yaml", 1)
+    env, sc = make(tmp_repo, f"{text}NEOPS_LOG_BACKEND={backend}\n")
+    assert sc.logs
+    assert any("has no effect with compose.logs.yaml" in w for w in warnings(env, sc, tmp_repo)) is warned

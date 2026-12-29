@@ -1,6 +1,8 @@
 # tests/unit/test_traefik_model.py
 import re
 
+import pytest
+
 from neops_compose.env import Env
 from neops_compose.scenario import Scenario
 from neops_compose.traefik_model import CMS_SLASH_MIDDLEWARE, build_traefik, static_config, worker_deny_rule
@@ -252,3 +254,54 @@ def test_the_legacy_web_client_is_routed_only_with_its_profile_and_its_url(tmp_p
     for c in (without_profile, without_url):
         assert "legacy-web" not in by_name(c)
         assert "legacy-web" not in c.services
+
+
+ALT_HOSTS = """
+COMPOSE_FILE=compose.yaml:compose.traefik.yaml:compose.traefik-shared-host.yaml:compose.web-alt.yaml:compose.tls-files.yaml:compose.grafana.yaml
+NEOPS_WEB_URL=https://neops.example.com
+NEOPS_CMS_URL=https://neops.example.com
+NEOPS_ENGINE_URL=https://neops.example.com/engine
+NEOPS_WORKFLOWS_URL=https://neops.example.com/workflows
+NEOPS_GRAFANA_URL=https://neops.example.com/grafana
+NEOPS_WEB_ALT_URLS=https://neops.example.org,https://neops.example.net
+COMPOSE_PROFILES=cms-tasks
+NEOPS_LEGACY_WEB_URL=https://neops.example.com/legacy
+"""
+
+
+@pytest.mark.parametrize("n, host", [(1, "neops.example.org"), (2, "neops.example.net")])
+def test_an_alternative_hostname_routes_its_web_client_and_what_that_calls(tmp_path, n, host):
+    routers = {r.name: r for r in cfg(tmp_path, ALT_HOSTS).routers if f"Host(`{host}`)" in r.rule}
+    assert {name: r.service for name, r in routers.items()} == {
+        f"web-alt-{n}": "web-alt",
+        f"cms-graphql-alt-{n}": "cms",
+        f"cms-accounts-alt-{n}": "cms",
+        f"cms-auth-oidc-login-alt-{n}": "cms",
+        f"cms-auth-oidc-complete-alt-{n}": "cms",
+        f"cms-auth-oidc-logout-alt-{n}": "cms",
+        f"engine-alt-{n}": "engine",
+        f"engine-deny-worker-api-alt-{n}": "engine",
+        f"monitor-alt-{n}": "monitor",
+        f"monitor-config-alt-{n}": "web-alt",
+    }
+    assert all(r.tls for r in routers.values())
+
+
+def test_the_central_services_stay_on_the_main_hostname(tmp_path):
+    routers = by_name(cfg(tmp_path, ALT_HOSTS))
+    for name in ("cms-admin", "cms-graphiql", "cms-webhook", "grafana", "legacy-web"):
+        assert "Host(`neops.example.com`)" in routers[name].rule
+        assert f"{name}-alt-1" not in routers
+
+
+def test_an_alternative_hostname_answers_the_monitors_config_itself(tmp_path):
+    routers = by_name(cfg(tmp_path, ALT_HOSTS))
+    config = routers["monitor-config-alt-1"]
+    assert config.rule == "Host(`neops.example.org`) && Path(`/workflows/config.js`)"
+    assert config.middlewares == () and config.priority > routers["monitor-alt-1"].priority
+
+
+def test_the_worker_api_is_denied_on_an_alternative_hostname_too(tmp_path):
+    deny = by_name(cfg(tmp_path, ALT_HOSTS))["engine-deny-worker-api-alt-2"]
+    assert deny.rule == worker_deny_rule("neops.example.net", "/engine")
+    assert deny.middlewares == ("deny-worker-api",)

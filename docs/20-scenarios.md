@@ -19,9 +19,10 @@ COMPOSE_FILE=compose.yaml:compose.traefik.yaml:compose.tls-files.yaml
 | external proxy | `compose.expose.yaml` | publishes each service on `127.0.0.1:<port>` for a reverse proxy you run |
 | Traefik | `compose.traefik.yaml` | a bundled Traefik that terminates TLS and routes by hostname |
 | shared hostname | `compose.traefik-shared-host.yaml` | routes the CMS, the engine and the monitor on the web client's own hostname instead of separate ones (needs Traefik) |
+| alternative hostnames | `compose.web-alt.yaml` | a web client on each hostname of `NEOPS_WEB_ALT_URLS` too (needs the shared hostname) |
 | TLS from files | `compose.tls-files.yaml` | your certificate, or a self-signed one minted by `./neops keys` (needs Traefik) |
 | TLS from Let's Encrypt | `compose.tls-acme.yaml` | HTTP-01 certificates (needs Traefik) |
-| OIDC | `compose.oidc.yaml` | login through an external identity provider; disables local password login |
+| OIDC | `compose.oidc.yaml` | login through an external identity provider; local password login is off by default |
 | Keycloak | `compose.keycloak.yaml` | a bundled Keycloak as that identity provider (needs OIDC) |
 | Grafana | `compose.grafana.yaml` | Grafana, on loopback unless routed (needed by metrics and logs) |
 | metrics | `compose.metrics.yaml` | VictoriaMetrics, vmalert, per-service exporters, their Grafana datasource and dashboards (needs Grafana) |
@@ -195,6 +196,41 @@ Two shapes are valid for `NEOPS_WORKFLOWS_URL` here:
 
 Setting `NEOPS_MONITOR_PORT` with the path shape is refused: nothing would listen on it.
 
+### Alternative hostnames
+
+`compose.web-alt.yaml` adds any number of further hostnames, each with a web client of its own, for
+example a public one behind a tunnel or an access proxy beside an internal main one
+(`examples/traefik-alt-hostnames.env`):
+
+```
+COMPOSE_FILE=compose.yaml:compose.traefik.yaml:compose.traefik-shared-host.yaml:compose.web-alt.yaml:compose.tls-files.yaml:compose.grafana.yaml:compose.logs.yaml
+NEOPS_WEB_URL=https://neops.example.com
+NEOPS_WEB_ALT_URLS=https://neops.example.org,https://neops.example.net   # comma-separated, no paths
+```
+
+| Hostname | Serves |
+|---|---|
+| `NEOPS_WEB_URL` | everything: the web client, the Django admin, GraphiQL, webhooks, the engine, the monitor, and Grafana and the legacy web client when their URLs are paths of it |
+| each of `NEOPS_WEB_ALT_URLS` | its own web client and what that calls: GraphQL, the login, the engine and the monitor |
+
+Each web client calls only its own hostname, so its browser never needs to reach another one. A user
+is the same user on all of them, but logs in on each. On an alternative hostname `/admin`,
+`/grafana` and `/legacy` are not routed to their services: the web client answers them like
+any other unknown page. The engine and the monitor must be paths of `NEOPS_WEB_URL`; they repeat
+at the same paths. The bundled Keycloak is not supported.
+
+With `compose.oidc.yaml`, each hostname logs in through itself. Register these URLs at the identity
+provider for `NEOPS_WEB_URL` and for every entry of `NEOPS_WEB_ALT_URLS`:
+
+```
+<URL>/accounts/oidc/<NEOPS_OIDC_PROVIDER_ID>/login/callback/
+<URL>/login
+```
+
+The certificate must cover every hostname. When you add one to an installation with a self-signed
+certificate, run `./neops rotate tls` afterwards. Let's Encrypt validates every hostname from the
+internet, so an internal one needs `compose.tls-files.yaml`.
+
 ### Behind a proxy that terminates TLS
 
 When another proxy already terminates TLS for the hostname and forwards plain HTTP to one
@@ -253,7 +289,8 @@ certificate does not cover it, `./neops up` refuses to proceed until you run `./
 ## OIDC
 
 `compose.oidc.yaml` switches the CMS's auth plugin to `neops_auth_allauth` and disables local
-password login. Two ways to provide the identity provider:
+password login, unless you [keep it](#local-login-next-to-sso). Two ways to provide the identity
+provider:
 
 ### External IdP
 
@@ -274,6 +311,11 @@ Register this redirect URI at the provider:
 In shared-hostname mode `NEOPS_CMS_URL` is the web client's origin, so the callback lives on the
 one hostname too: `examples/oidc-external-shared-host.env` is the same scenario with paths
 instead of subdomains.
+
+The legacy web client, when the `cms-tasks` profile runs it, logs in through the same redirect URI
+and signs out to `<NEOPS_LEGACY_WEB_URL>/login`, which the provider must know too. When its URL is
+a path of the web client's origin, this needs a neops-core and a legacy web client that tell the
+two apart by path; earlier releases end in the web client instead.
 
 Core reads roles from the ID token or the userinfo response, never the access token: out of
 `resource_access.<client_id>.roles` (Keycloak's shape), or, when the token has no
@@ -354,6 +396,20 @@ The realm import runs only on the very first start. To add users or change clien
 that, use the Keycloak admin console at `NEOPS_KEYCLOAK_URL` (user `admin`, password
 `NEOPS_KEYCLOAK_ADMIN_PASSWORD`): create a user, then assign it roles on the `neops-auth`
 client. Editing the realm export in the repo has no effect on a running deployment.
+
+### Local login next to SSO
+
+To let users with a CMS password log in beside SSO, with either identity provider, set this in
+`.env` and run `./neops up`:
+
+```
+NEOPS_LOCAL_LOGIN_ENABLED=true
+```
+
+Local logins bypass the identity provider's MFA and access policies. Give an account meant for
+password login an email no SSO user has: the first SSO login that matches it by email links the
+two and normally removes the password. The CMS admin site's own login does not depend on this key,
+and without `compose.oidc.yaml` local login is always on.
 
 ## Grafana
 

@@ -359,3 +359,78 @@ def test_the_cms_tasks_profile_opens_cors_for_the_legacy_web_client(tmp_repo):
     """The legacy web client never shares the CMS's origin, even where the web client does."""
     _, paths = run(tmp_repo, EXPOSE_SHARED + "COMPOSE_PROFILES=cms-tasks\n")
     assert envfile(paths.generated / "cms.env")["CORS_ORIGIN_ALLOW_ALL"] == "True"
+
+
+ALT_HOSTS = (
+    SHARED_PATHS.replace("compose.tls-files.yaml", "compose.web-alt.yaml:compose.tls-files.yaml")
+    + "NEOPS_WEB_ALT_URLS=https://neops.example.org, https://neops.example.net/\n"
+)
+
+
+def test_every_alternative_hostname_gets_a_web_client_that_calls_only_itself(tmp_repo):
+    _, paths = run(tmp_repo, ALT_HOSTS)
+    conf = (paths.generated / "web-alt" / "nginx.conf").read_text()
+    blocks = conf.split("  server {")[1:]
+    assert len(blocks) == 2
+    assert "neops.example.com" not in conf
+    for host, other, block in (
+        ("neops.example.org", "neops.example.net", blocks[0]),
+        ("neops.example.net", "neops.example.org", blocks[1]),
+    ):
+        assert f"server_name {host};" in block and other not in block
+        assert f'"FRONTEND_GRAPHQL_ENDPOINT": "https://{host}/graphql"' in block
+        assert f'"FRONTEND_WORKFLOW_MANAGER_URL": "https://{host}/workflows"' in block
+        assert "location = /workflows/config.js" in block
+        assert (
+            f'{{"apiBaseUrl": "https://{host}/engine", "webclientOrigin": "https://{host}", '
+            '"basePath": "/workflows"}'
+        ) in block
+    assert (paths.generated / "web-alt" / "nginx.conf").stat().st_mode & 0o777 == 0o644
+
+
+def test_a_changed_alternative_hostname_recreates_its_container(tmp_repo):
+    _, paths = run(tmp_repo, ALT_HOSTS)
+    before = (paths.generated / "web-alt.env").read_text()
+    _, paths = run(tmp_repo, ALT_HOSTS.replace("example.net", "example.info"))
+    assert (paths.generated / "web-alt.env").read_text() != before
+
+
+def test_core_allows_the_alternative_hostnames_only_with_their_overlay(tmp_repo):
+    _, paths = run(tmp_repo, ALT_HOSTS)
+    cms = envfile(paths.generated / "cms.env")
+    public = ["neops.example.com", "neops.example.org", "neops.example.net"]
+    assert cms["DJANGO_ALLOWED_HOSTS"].split(",") == [*public, "cms", "localhost", "127.0.0.1"]
+    assert cms["NEOPS_FRONTEND_CALLBACK_URLS"] == (
+        "https://neops.example.org/auth/callback,https://neops.example.net/auth/callback"
+    )
+    _, paths = run(tmp_repo, ALT_HOSTS.replace("compose.web-alt.yaml:", ""))
+    text = (paths.generated / "cms.env").read_text()
+    assert "example.org" not in text and "NEOPS_FRONTEND_CALLBACK_URLS" not in text
+    assert not (paths.generated / "web-alt.env").exists()
+
+
+def test_core_may_return_an_oidc_login_to_the_legacy_web_client_while_it_runs(tmp_repo):
+    legacy = "NEOPS_LEGACY_WEB_URL=https://neops.example.com/legacy\n"
+    oidc = "".join(
+        f"NEOPS_OIDC_{key}={value}\n"
+        for key, value in {
+            "PROVIDER_ID": "sso",
+            "NAME": "SSO",
+            "CLIENT_ID": "neops",
+            "CLIENT_SECRET": "s3cret-from-the-idp",
+            "DISCOVERY_URL": "https://sso.example.com/.well-known/openid-configuration",
+        }.items()
+    )
+    with_oidc = ALT_HOSTS.replace("compose.web-alt.yaml:", "compose.web-alt.yaml:compose.oidc.yaml:") + oidc
+    alternatives = "https://neops.example.org/auth/callback,https://neops.example.net/auth/callback"
+
+    def callbacks(text: str) -> str:
+        _, paths = run(tmp_repo, text)
+        return envfile(paths.generated / "cms.env")["NEOPS_FRONTEND_CALLBACK_URLS"]
+
+    running = legacy + "COMPOSE_PROFILES=cms-tasks\n"
+    assert callbacks(with_oidc + running) == (
+        f"{alternatives},https://neops.example.com/legacy/auth/callback"
+    )
+    assert callbacks(with_oidc + legacy) == alternatives
+    assert callbacks(ALT_HOSTS + running) == alternatives

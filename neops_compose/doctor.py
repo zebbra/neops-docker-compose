@@ -5,16 +5,17 @@ import json
 import socket
 import ssl
 import time
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 
 from neops_compose.compose import ComposeError
 from neops_compose.context import Ctx
 from neops_compose.rules import writes_to_log_store
 from neops_compose.token import mint_access_token
-from neops_compose.urls import BASE_URLS, LEGACY_WEB_URL, PublicUrl, public_urls
+from neops_compose.urls import BASE_URLS, LEGACY_WEB_URL, PublicUrl, alt_sites, public_urls
 
 ONE_SHOTS = {"cms-init"}
 NAME_WIDTH = 28
+ADMIN_PROBE = "cms admin"
 LOGIN_MUTATION = "mutation($u:String!,$p:String!){login(username:$u,password:$p){accessToken}}"
 OIDC_EXCHANGE_MUTATION = "mutation($c:String!){exchangeOidcCode(code:$c){accessToken}}"
 # Well-formed (core's 64-character code pattern) and never issued: core rate-limits, then looks it up.
@@ -248,7 +249,7 @@ def _specs(urls: dict[str, PublicUrl]) -> list[ProbeSpec]:
     web, cms, engine, monitor = (urls[k] for k in BASE_URLS)
     specs = [
         ProbeSpec("web client", web, "/", contains="app-root"),
-        ProbeSpec("cms admin", cms, "/admin/login/"),
+        ProbeSpec(ADMIN_PROBE, cms, "/admin/login/"),
         ProbeSpec(
             "cms graphql",
             cms,
@@ -279,7 +280,16 @@ def _specs(urls: dict[str, PublicUrl]) -> list[ProbeSpec]:
 def http_probes(urls: dict[str, PublicUrl], http: Http, deny_severity: str = "fail") -> list[Probe]:
     probes = [_probe_get(http, spec) for spec in _specs(urls)]
     probes += [_deny_probe(urls["NEOPS_ENGINE_URL"], http, name, deny_severity) for name in DENY_PATHS]
+    for site in alt_sites(urls):
+        host = site["NEOPS_WEB_URL"].host
+        probes += [replace(p, name=f"{p.name} ({host})") for p in _alt_probes(site, http, deny_severity)]
     return probes
+
+
+def _alt_probes(site: dict[str, PublicUrl], http: Http, deny_severity: str) -> list[Probe]:
+    """An alternative hostname serves the web client and what it calls, not the admin."""
+    probes = [_probe_get(http, spec) for spec in _specs(site) if spec.name != ADMIN_PROBE]
+    return probes + [_deny_probe(site["NEOPS_ENGINE_URL"], http, name, deny_severity) for name in DENY_PATHS]
 
 
 def _rejected_credentials_body(oidc: bool) -> str:

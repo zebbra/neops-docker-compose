@@ -1,6 +1,9 @@
 import pytest
 
-from neops_compose.urls import BadUrl, PublicUrl
+from neops_compose.env import Env
+from neops_compose.scenario import Scenario
+from neops_compose.urls import BadUrl, PublicUrl, directory, format_directory
+from tests.unit.conftest import REPO
 
 
 def test_parse_https_default_port():
@@ -60,3 +63,40 @@ def test_parse_rejects_port_zero():
 def test_parse_rejects_control_characters(raw):
     with pytest.raises(BadUrl):
         PublicUrl.parse(raw)
+
+
+def listed(tmp_path, example: str, extra: str = "") -> dict[str, str]:
+    target = tmp_path / ".env"
+    target.write_text((REPO / "examples" / example).read_text() + "\n" + extra)
+    env = Env(target)
+    return dict(directory(env, Scenario.from_env(env)))
+
+
+def test_the_directory_lists_every_alternative_hostname_and_the_central_urls_once(tmp_path):
+    assert listed(tmp_path, "traefik-alt-hostnames.env") == {
+        "web client": "https://neops.example.com/",
+        "workflows": "https://neops.example.com/workflows/",
+        "cms admin": "https://neops.example.com/admin/",
+        "cms graphql": "https://neops.example.com/graphql",
+        "engine": "https://neops.example.com/engine",
+        "grafana": "https://neops.example.com/grafana/",
+        "web client (neops.example.org)": "https://neops.example.org/",
+        "workflows (neops.example.org)": "https://neops.example.org/workflows/",
+        "web client (neops.example.net)": "https://neops.example.net/",
+        "workflows (neops.example.net)": "https://neops.example.net/workflows/",
+    }
+
+
+def test_the_directory_names_the_legacy_web_client_only_while_it_runs(tmp_path):
+    legacy = "NEOPS_LEGACY_WEB_URL=https://neops.example.com/legacy\n"
+    assert "legacy web client" not in listed(tmp_path, "traefik-alt-hostnames.env", legacy)
+    running = listed(tmp_path, "traefik-alt-hostnames.env", legacy + "COMPOSE_PROFILES=cms-tasks\n")
+    assert running["legacy web client"] == "https://neops.example.com/legacy/"
+
+
+def test_the_directory_gives_an_unrouted_grafana_its_local_port(tmp_path):
+    assert listed(tmp_path, "local.env")["grafana"].startswith("http://localhost:3000/ ")
+
+
+def test_the_directory_is_printed_in_aligned_columns():
+    assert format_directory([("a", "x"), ("long", "y")]) == "a     x\nlong  y"

@@ -58,6 +58,7 @@ URL_KEYS = (
     "NEOPS_WORKFLOWS_URL",
     "NEOPS_KEYCLOAK_URL",
     "NEOPS_GRAFANA_URL",
+    "NEOPS_WEB_ALT_URLS",
 )
 SECRET_KEYS = (
     "NEOPS_CMS_DB_PASSWORD",
@@ -266,7 +267,7 @@ def apply_traefik_ports(values: dict[str, str], scenario: Scenario, ports: Ports
         values["NEOPS_HTTPS_PORT"] = str(ports.https)
     for key in URL_KEYS:
         if key in values:
-            values[key] = _at(values[key], scheme, public)
+            values[key] = ",".join(_at(url, scheme, public) for url in values[key].split(","))
     if scenario.shared_host and _monitor_has_own_port(values):
         values["NEOPS_MONITOR_PORT"] = str(ports.monitor)
         values["NEOPS_WORKFLOWS_URL"] = _at(values["NEOPS_WORKFLOWS_URL"], scheme, ports.monitor)

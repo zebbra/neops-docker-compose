@@ -1,7 +1,7 @@
 from __future__ import annotations
 
 import re
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from enum import Enum
 from urllib.parse import urlsplit
 
@@ -16,6 +16,7 @@ _DEFAULT_PORTS = {"http": 80, "https": 443}
 TRUSTED_PROXY_IPS = "NEOPS_TRUSTED_PROXY_IPS"
 BASE_URLS = ("NEOPS_WEB_URL", "NEOPS_CMS_URL", "NEOPS_ENGINE_URL", "NEOPS_WORKFLOWS_URL")
 LEGACY_WEB_URL = "NEOPS_LEGACY_WEB_URL"
+WEB_ALT_URLS = "NEOPS_WEB_ALT_URLS"
 
 
 class BadUrl(ValueError):
@@ -87,7 +88,63 @@ def public_urls(env: Env, scenario: Scenario) -> dict[str, PublicUrl]:
         keys.append("NEOPS_GRAFANA_URL")
     if scenario.cms_tasks and env.is_set(LEGACY_WEB_URL):
         keys.append(LEGACY_WEB_URL)
-    return {key: PublicUrl.parse(env.require(key)) for key in keys}
+    urls = {key: PublicUrl.parse(env.require(key)) for key in keys}
+    if scenario.web_alt:
+        urls |= {key: PublicUrl.parse(raw) for key, raw in alt_entries(env).items()}
+    return urls
+
+
+def alt_entries(env: Env) -> dict[str, str]:
+    """The comma-separated NEOPS_WEB_ALT_URLS, each entry under a key that names its position,
+    so that every rule and every reader of public_urls() treats it like a URL key of its own."""
+    entries = [entry.strip() for entry in env.get(WEB_ALT_URLS).split(",")]
+    return {f"{WEB_ALT_URLS} #{n}": entry for n, entry in enumerate(filter(None, entries), start=1)}
+
+
+def is_alt_key(key: str) -> bool:
+    return key.startswith(f"{WEB_ALT_URLS} #")
+
+
+def alt_sites(urls: dict[str, PublicUrl]) -> list[dict[str, PublicUrl]]:
+    """Per alternative hostname the URLs its web client calls: the paths of NEOPS_WEB_URL, on
+    that hostname. Everything else (the admin, Grafana, the legacy web client) has one place."""
+    return [
+        {key: replace(alt, path=urls[key].path) for key in BASE_URLS}
+        for name, alt in urls.items()
+        if is_alt_key(name)
+    ]
+
+
+def directory(env: Env, scenario: Scenario) -> list[tuple[str, str]]:
+    """What an operator opens in a browser, or points a client at, for `./neops urls`."""
+    urls = public_urls(env, scenario)
+    cms = urls["NEOPS_CMS_URL"]
+    rows = [
+        ("web client", f"{urls['NEOPS_WEB_URL']}/"),
+        ("workflows", f"{urls['NEOPS_WORKFLOWS_URL']}/"),
+        ("cms admin", f"{cms}/admin/"),
+        ("cms graphql", f"{cms}/graphql"),
+        ("engine", str(urls["NEOPS_ENGINE_URL"])),
+    ]
+    if LEGACY_WEB_URL in urls:
+        rows.append(("legacy web client", f"{urls[LEGACY_WEB_URL]}/"))
+    if "NEOPS_GRAFANA_URL" in urls:
+        rows.append(("grafana", f"{urls['NEOPS_GRAFANA_URL']}/"))
+    elif scenario.runs_grafana:
+        port = env.get("NEOPS_GRAFANA_PORT", "3000")
+        rows.append(("grafana", f"http://localhost:{port}/ (from this host; NEOPS_GRAFANA_URL is not set)"))
+    if "NEOPS_KEYCLOAK_URL" in urls:
+        rows.append(("keycloak", f"{urls['NEOPS_KEYCLOAK_URL']}/"))
+    for site in alt_sites(urls):
+        host = site["NEOPS_WEB_URL"].host
+        rows.append((f"web client ({host})", f"{site['NEOPS_WEB_URL']}/"))
+        rows.append((f"workflows ({host})", f"{site['NEOPS_WORKFLOWS_URL']}/"))
+    return rows
+
+
+def format_directory(rows: list[tuple[str, str]]) -> str:
+    width = max(len(name) for name, _ in rows)
+    return "\n".join(f"{name:<{width}}  {url}" for name, url in rows)
 
 
 class MonitorPlacement(Enum):
