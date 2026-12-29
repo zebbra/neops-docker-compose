@@ -100,6 +100,19 @@ The other cleanup settings the CMS reads work the same way, for example `CHECK_C
 periodic ones run in `cms-beat` and `cms-worker`, so they need `COMPOSE_PROFILES=cms-tasks`
 (see above).
 
+## Editing dashboards in the web client
+
+The web client shows dashboards read-only by default. To show its dashboard editing menu, set this
+in `.env` and run `./neops up`:
+
+```
+NEOPS_WEB_DASHBOARD_EDIT=true
+```
+
+It applies to `NEOPS_WEB_URL` and to every alternative hostname. The menu appears for everyone who
+logs in, but it grants nothing: the CMS saves a dashboard only for users with write permission on
+the scope. Reload the page after the change.
+
 ## `./neops check` and invalid combinations
 
 `check` (also the first step of `install` and `up`) validates the scenario before anything

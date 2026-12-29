@@ -388,6 +388,14 @@ def test_every_alternative_hostname_gets_a_web_client_that_calls_only_itself(tmp
     assert (paths.generated / "web-alt" / "nginx.conf").stat().st_mode & 0o777 == 0o644
 
 
+def test_dashboard_editing_reaches_every_alternative_hostname(tmp_repo):
+    _, paths = run(tmp_repo, ALT_HOSTS)
+    conf = paths.generated / "web-alt" / "nginx.conf"
+    assert conf.read_text().count('"FRONTEND_DEVMODE": "false"') == 2
+    run(tmp_repo, ALT_HOSTS + "NEOPS_WEB_DASHBOARD_EDIT=true\n")
+    assert conf.read_text().count('"FRONTEND_DEVMODE": "true"') == 2
+
+
 def test_a_changed_alternative_hostname_recreates_its_container(tmp_repo):
     _, paths = run(tmp_repo, ALT_HOSTS)
     before = (paths.generated / "web-alt.env").read_text()
