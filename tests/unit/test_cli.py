@@ -41,6 +41,7 @@ def test_every_command_is_wired():
         "render",
         "doctor",
         "status",
+        "urls",
         "backup",
         "rotate",
         "purge",

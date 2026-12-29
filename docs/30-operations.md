@@ -27,6 +27,7 @@ Every command below runs from the repo root, against the `.env` in place there. 
 | `./neops render [--diff]` | rebuild `generated/` from `.env`; `--diff` shows what would change without writing |
 | `./neops doctor [--connect ADDR] [--insecure] [--probe-ratelimit]` | health report through the public URLs; `--insecure` skips certificate verification for a certificate this host does not trust, see [When this host does not trust the certificate](10-install.md#when-this-host-does-not-trust-the-certificate) |
 | `./neops status` | pinned vs. running image tags, pending migrations, last successful `up` |
+| `./neops urls` | the URLs of this deployment, read from `.env`: the web client, the CMS admin and the engine, plus Grafana, Keycloak, the legacy web client and every alternative hostname where the scenario has them; it checks nothing, `doctor` does |
 | `./neops backup [--dir DIR] [--keep N]` | logical backup, see below |
 | `./neops rotate <what> [...]` | secret rotation, see the matrix below |
 | `./neops purge --confirm <data dir>` | irreversibly delete the installation |

@@ -115,6 +115,38 @@ def alt_sites(urls: dict[str, PublicUrl]) -> list[dict[str, PublicUrl]]:
     ]
 
 
+def directory(env: Env, scenario: Scenario) -> list[tuple[str, str]]:
+    """What an operator opens in a browser, or points a client at, for `./neops urls`."""
+    urls = public_urls(env, scenario)
+    cms = urls["NEOPS_CMS_URL"]
+    rows = [
+        ("web client", f"{urls['NEOPS_WEB_URL']}/"),
+        ("workflows", f"{urls['NEOPS_WORKFLOWS_URL']}/"),
+        ("cms admin", f"{cms}/admin/"),
+        ("cms graphql", f"{cms}/graphql"),
+        ("engine", str(urls["NEOPS_ENGINE_URL"])),
+    ]
+    if LEGACY_WEB_URL in urls:
+        rows.append(("legacy web client", f"{urls[LEGACY_WEB_URL]}/"))
+    if "NEOPS_GRAFANA_URL" in urls:
+        rows.append(("grafana", f"{urls['NEOPS_GRAFANA_URL']}/"))
+    elif scenario.runs_grafana:
+        port = env.get("NEOPS_GRAFANA_PORT", "3000")
+        rows.append(("grafana", f"http://localhost:{port}/ (from this host; NEOPS_GRAFANA_URL is not set)"))
+    if "NEOPS_KEYCLOAK_URL" in urls:
+        rows.append(("keycloak", f"{urls['NEOPS_KEYCLOAK_URL']}/"))
+    for site in alt_sites(urls):
+        host = site["NEOPS_WEB_URL"].host
+        rows.append((f"web client ({host})", f"{site['NEOPS_WEB_URL']}/"))
+        rows.append((f"workflows ({host})", f"{site['NEOPS_WORKFLOWS_URL']}/"))
+    return rows
+
+
+def format_directory(rows: list[tuple[str, str]]) -> str:
+    width = max(len(name) for name, _ in rows)
+    return "\n".join(f"{name:<{width}}  {url}" for name, url in rows)
+
+
 class MonitorPlacement(Enum):
     """Where the monitor app sits relative to the web client.
 
