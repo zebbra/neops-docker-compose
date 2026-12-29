@@ -159,6 +159,7 @@ def problems(env: Env, scenario: Scenario, repo: Path) -> list[str]:
     out += _replica_problems(env, scenario)
     out += _fields_limit_problems(env)
     out += _sync_without_schema_problems(env)
+    out += _dashboard_edit_problems(env)
     if all(key in urls for key in BASE_URLS):
         try:
             ports = _ports(env)
@@ -302,6 +303,18 @@ def _sync_without_schema_problems(env: Env) -> list[str]:
     if not raw or raw in _BOOL_SPELLINGS:
         return []
     return [f"{SYNC_WITHOUT_SCHEMA} must be True or False (default True)"]
+
+
+DASHBOARD_EDIT = "NEOPS_WEB_DASHBOARD_EDIT"
+# The web client gets the raw value and reads every other spelling as off.
+_WEB_CLIENT_BOOLS = {"true", "True", "TRUE", "1", "false", "False", "FALSE", "0"}
+
+
+def _dashboard_edit_problems(env: Env) -> list[str]:
+    raw = env.get(DASHBOARD_EDIT)
+    if not raw or raw in _WEB_CLIENT_BOOLS:
+        return []
+    return [f"{DASHBOARD_EDIT} must be true or false (default false)"]
 
 
 def _legacy_web_warnings(env: Env, scenario: Scenario) -> list[str]:

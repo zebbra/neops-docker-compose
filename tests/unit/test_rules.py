@@ -728,6 +728,18 @@ def test_sync_without_schema_accepts_booleans(tmp_repo, value):
     assert problems(env, sc, tmp_repo) == []
 
 
+@pytest.mark.parametrize("value", ["yes", "on", "ture", "tRUE"])
+def test_dashboard_edit_refuses_a_spelling_the_web_client_reads_as_off(tmp_repo, value):
+    env, sc = make(tmp_repo, GOOD + f"NEOPS_WEB_DASHBOARD_EDIT={value}\n")
+    assert any("NEOPS_WEB_DASHBOARD_EDIT must be" in p for p in problems(env, sc, tmp_repo))
+
+
+@pytest.mark.parametrize("value", ["", "true", "True", "TRUE", "1", "false", "0"])
+def test_dashboard_edit_accepts_the_spellings_of_the_web_client(tmp_repo, value):
+    env, sc = make(tmp_repo, GOOD + f"NEOPS_WEB_DASHBOARD_EDIT={value}\n")
+    assert problems(env, sc, tmp_repo) == []
+
+
 def alt_hosts(alts: str) -> str:
     """The shared-host .env with the monitor under a path, plus alternative hostnames."""
     return (
