@@ -597,6 +597,19 @@ def test_the_worker_probe_waits_for_a_worker_that_is_still_registering(monkeypat
     assert naps == [doctor.WORKER_POLL_SECONDS] * 2
 
 
+def test_the_worker_probe_reports_an_untrusted_certificate_instead_of_raising():
+    """Under OIDC the token is minted in the CMS container, so this is the first login probe to
+    open a TLS connection from the host and the one that meets a certificate it does not trust."""
+
+    class UntrustedHttp(FakeHttp):
+        def request(self, *args, **kwargs):
+            raise ssl.SSLCertVerificationError("certificate verify failed")
+
+    engine = PublicUrl.parse("https://engine.example.com")
+    probe = doctor.settled_worker_probe(engine, UntrustedHttp({}), doctor.Login(token="t"), grace=60)
+    assert not probe.ok and not probe.pending and "certificate verify failed" in probe.detail
+
+
 def test_the_worker_probe_gives_up_after_the_grace_period(monkeypatch):
     engine = PublicUrl.parse("https://engine.neops.example.com")
     clock = iter(range(0, 1000, 10))

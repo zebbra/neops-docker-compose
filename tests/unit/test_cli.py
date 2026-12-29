@@ -93,7 +93,7 @@ def test_module_runs():
     out = subprocess.run(
         [sys.executable, "-m", "neops_compose.cli", "version"], capture_output=True, text=True
     )
-    assert out.returncode == 0 and out.stdout.strip() == "2.0.0"
+    assert out.returncode == 0 and out.stdout.strip() == "2.0.1"
 
 
 def test_render_diff_names_nested_files_by_their_repo_relative_path(tmp_repo, capsys):

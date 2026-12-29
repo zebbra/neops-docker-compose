@@ -354,7 +354,10 @@ def worker_probe(engine: PublicUrl, http: Http, admin: Login) -> Probe:
         return Probe(WORKER_PROBE, False, "admin login refused (rate limit, 5/min): retry in a minute")
     if not admin.token:
         return Probe(WORKER_PROBE, False, admin.error or "no admin token to ask the engine with")
-    status, text = http.request(engine, "/workers", headers={"Authorization": f"Bearer {admin.token}"})
+    try:
+        status, text = http.request(engine, "/workers", headers={"Authorization": f"Bearer {admin.token}"})
+    except Exception as exc:
+        return Probe(WORKER_PROBE, False, f"{engine}/workers: {exc}")
     if status == 403:
         return Probe(
             WORKER_PROBE,
