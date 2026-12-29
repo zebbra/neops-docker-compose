@@ -18,12 +18,10 @@ def test_unset_and_empty_settings_are_left_to_core(tmp_path):
     [
         "CHECK_CLEANUP_ENABLED=True",
         "CHECK_CLEANUP_ENABLED=off",
-        "FACT_CLEANUP_INTERVAL_MINUTES=60",
         "FACT_RETENTION_MAX_ENTRIES=device=50",
+        "NEOPS_JWT_REFRESH_LIFETIME_DAYS=14",
         "CHECK_RETENTION_MAX_ENTRIES=device=50,interface=5,device_group=5,client=0,common=10",
         "NEOPS_TASK_LOG_LEVEL=DEBUG",
-        "NEOPS_LOCAL_LOGIN_RATE_LIMIT=10/m",
-        "NEOPS_LOCAL_LOGIN_RATE_LIMIT=10/5m",
         "DJANGO_TIME_ZONE=Europe/Zurich",
     ],
 )
@@ -35,15 +33,14 @@ def test_accepted(tmp_path, line):
     "line",
     [
         "CHECK_CLEANUP_ENABLED=ture",
-        "FACT_CLEANUP_INTERVAL_MINUTES=0",
-        "FACT_CLEANUP_INTERVAL_MINUTES=1h",
+        "NEOPS_JWT_REFRESH_LIFETIME_DAYS=0",
+        "NEOPS_JWT_REFRESH_LIFETIME_DAYS=7d",
         "FACT_RETENTION_MAX_ENTRIES=20",
         "FACT_RETENTION_MAX_ENTRIES=devices=20",
         "CHECK_RETENTION_MAX_ENTRIES=device=50, common=10",
         "CHECK_RETENTION_MAX_ENTRIES=device=-1",
         "NEOPS_TASK_LOG_LEVEL=WARNING",
         "DJANGO_LOG_LEVEL=info",
-        "NEOPS_REFRESH_RATE_LIMIT=30",
     ],
 )
 def test_refused_before_it_reaches_core(tmp_path, line):

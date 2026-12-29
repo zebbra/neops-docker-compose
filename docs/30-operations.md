@@ -618,16 +618,18 @@ bytes. If you pin an older engine, write plain integers.
 The CMS keeps every superseded fact and check value, every execution and its results until a cleanup
 is switched on. Each one is off by default and set in `.env`; run `./neops up` after a change.
 
-| Switch | What it does | Tuning, with core's default |
+| Switch | What it does | Limit |
 |---|---|---|
-| `FACT_CLEANUP_ENABLED` | deletes superseded fact values beyond the newest *n* per entity and key; the current value always stays | `FACT_CLEANUP_INTERVAL_MINUTES` (1440), `FACT_RETENTION_MAX_ENTRIES` (20 per type) |
-| `CHECK_CLEANUP_ENABLED` | the same for checks | `CHECK_CLEANUP_INTERVAL_MINUTES` (1440), `CHECK_RETENTION_MAX_ENTRIES` (20 per type) |
-| `NEOPS_LOG_RETENTION_ENABLED` | deletes executions older than `NEOPS_LOG_RETENTION` (30d) **with their results**, not only their logs | `NEOPS_LOG_RETENTION_INTERVAL_MINUTES` (1440), `NEOPS_LOG_RETENTION_BATCH_SIZE` (200) |
-| `NEOPS_EXECUTION_CLEANUP_ENABLED` | closes executions that still show as running or pending although Celery no longer has them; deletes nothing | `NEOPS_EXECUTION_CLEANUP_INTERVAL_MINUTES` (10), `NEOPS_EXECUTION_CLEANUP_AUTO_FIX` (True; False only reports), `NEOPS_EXECUTION_CLEANUP_INCLUDE_REDELIVERED` (True), `NEOPS_EXECUTION_CLEANUP_VERBOSE` (False) |
-| `NEOPS_FACT_PURGE_ENABLED` | hides a fact no task has confirmed for 365 days; deletes nothing, and the 365 days are fixed in core | none |
+| `FACT_CLEANUP_ENABLED` | once a day, deletes superseded fact values beyond the newest *n* per entity and key; the current value always stays | `FACT_RETENTION_MAX_ENTRIES`, 20 per type |
+| `CHECK_CLEANUP_ENABLED` | the same for checks | `CHECK_RETENTION_MAX_ENTRIES`, 20 per type |
+| `NEOPS_LOG_RETENTION_ENABLED` | once a day, deletes older executions **with their results**, not only their logs | `NEOPS_LOG_RETENTION`, 30d |
+| `NEOPS_EXECUTION_CLEANUP_ENABLED` | every 10 minutes, closes executions that still show as running or pending although Celery no longer has them; deletes nothing | |
+| `NEOPS_FACT_PURGE_ENABLED` | hides a fact no task has confirmed for 365 days; deletes nothing | fixed in core |
 
 `cms-beat` schedules the first four and `cms-worker` runs them, so they need
-`COMPOSE_PROFILES=cms-tasks`; `./neops check` warns when one is on without it.
+`COMPOSE_PROFILES=cms-tasks`; `./neops check` warns when one is on without it. Their schedules and
+finer settings, such as `FACT_CLEANUP_INTERVAL_MINUTES`, are set with
+[`./neops config set`](20-scenarios.md#core-settings-of-your-own).
 
 The limits are written per type, without spaces:
 
